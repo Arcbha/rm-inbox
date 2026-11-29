@@ -306,6 +306,14 @@ input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-he
 .rules details>summary::-webkit-details-marker{display:none}.rules details>summary::after{content:' ▾';color:var(--sub);font-weight:500}
 .cal{display:grid;grid-template-columns:auto 1fr auto;gap:6px 12px;font-size:14px;align-items:baseline;margin:6px 0 10px}.cal .t{font-weight:700;font-variant-numeric:tabular-nums}.cal .o{color:var(--sub);font-size:12.5px}
 .rules mark{background:rgba(10,92,255,.15);color:inherit;border-radius:3px}
+.st-flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;font-weight:600;margin:6px 0 2px}.st-flow span.arr{color:var(--sub)}
+.st-flow .step{background:rgba(13,18,34,.06);border-radius:8px;padding:6px 9px}
+.st-shapes{display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px}
+.st-shape{border:1px solid var(--line);border-radius:12px;padding:10px 12px}.st-shape h3{margin:0 0 4px;font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.st-shape p{margin:2px 0;font-size:13px;line-height:1.4;color:var(--sub)}.st-shape p b{color:var(--ink,inherit);font-weight:600}
+.pill.ok{background:rgba(22,160,110,.14);color:#0b7a52}.pill.rest{background:rgba(220,120,20,.16);color:#9a4d00}.pill.later{background:rgba(13,18,34,.07);color:var(--sub)}
+.st-rules{list-style:none;padding:0;margin:8px 0 0}.st-rules li{font-size:13.5px;line-height:1.4;padding:7px 0;border-top:1px solid var(--line)}.st-rules li b{display:block;font-size:14px}
+.st-posts{font-size:13px;margin-top:6px}.st-posts div{padding:7px 0;border-top:1px solid var(--line)}.st-posts .k{color:var(--sub);font-size:12px}
 /* cover-art picker */
 .chosen{display:flex;align-items:center;gap:10px}
 .chosen img{width:56px;height:70px;object-fit:cover;border-radius:8px;background:#dfe3ec;box-shadow:0 0 0 1px var(--line)}
@@ -607,7 +615,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 
     <!-- More: the reference library, what you sent, studio status -->
     <section data-pane="more" class="hide">
-      <div class="seg" data-seg="more" data-noswipe><button data-s="library">Library</button><button data-s="mine">Sent to learn</button><button data-s="status">Status</button><button data-s="rules">Rulebook</button><button data-s="playbook">Playbook</button></div>
+      <div class="seg" data-seg="more" data-noswipe><button data-s="library">Library</button><button data-s="mine">Sent to learn</button><button data-s="status">Status</button><button data-s="rules">Rulebook</button><button data-s="playbook">Playbook</button><button data-s="strategy">Carousels</button></div>
       <div data-sub="library" class="hide">
       <div class="card">
         <div class="row" style="justify-content:space-between"><div><h2>Learning library</h2><p class="hint" id="libCount" style="margin:0">—</p></div>
@@ -643,6 +651,14 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
         <p class="hint" style="margin:8px 0 0">Every rule and taste verdict the studio has learned from you, in full (studio/PLAYBOOK.md). Tap a section to open it.</p>
         <div class="msg" id="pbMsg"></div></div>
       <div class="card rules" id="pbBody"><div class="empty">Loading…</div></div>
+      </div>
+      <div data-sub="strategy" class="hide">
+      <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Carousel strategy</h2><p class="hint" id="stStamp" style="margin:0">—</p></div>
+        <button class="btn ghost small" id="stReload" type="button">Reload</button></div>
+        <p class="hint" style="margin:8px 0 0">How every deep-dive carousel is built now (studio/SHAPES.md): one story shape per post, a different kind of slide each swipe, and the checks every post must pass.</p>
+        <div class="msg" id="stMsg"></div></div>
+      <div id="stGlance"></div>
+      <div class="card rules" id="stBody"><div class="empty">Loading…</div></div>
       </div>
       <div class="foot"><span id="repoLbl"></span><button id="forget">Forget token</button></div>
     </section>
