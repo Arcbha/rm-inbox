@@ -553,7 +553,7 @@ $('forget').onclick = () => { if (armTap($('forget'), 'Tap again to forget')) { 
 let statusTimer = null;
 const TITLE = { today: 'Pre & Post Market', add: 'Newsroom', saved: 'Artwork', studio: 'Studio', learn: 'Learning center', more: 'More' };
 const OLDTAB = { refs: 'learn', news: 'add', plan: 'today', library: 'more', status: 'more' };
-const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop'], more: ['library', 'mine', 'status', 'rules', 'playbook', 'strategy'] };
+const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes'], more: ['library', 'mine', 'status', 'rules', 'playbook', 'strategy'] };
 const subOf = g => { const v = store.get('rm.sub.' + g); return SUBS[g].includes(v) ? v : SUBS[g][0] };
 // ---------- Claude usage left (editor 2026-11-27: "I want to know usage left only … and when it refreshes back") ----------
 // Finance_Repo's usage Action (every 3 h, after every build, and on Refresh) writes usage.json on the `usage` branch:
@@ -623,6 +623,7 @@ function showSub(g, s) {
   if (['schedule', 'news'].includes(s)) loadPlan();
   if (s === 'bookmarks') loadBookmarks();
   if (s === 'pop') loadPop();
+  if (s === 'palettes') loadPal();
   if (s === 'library') loadLibrary();
   if (s === 'mine') loadMyRefs();
   if (s === 'rules') loadRules();
@@ -915,7 +916,7 @@ document.addEventListener('paste', e => {
   const tab = store.get(K.tab), sub = subOf('add');
   const files = [...(e.clipboardData || {}).items || []].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
   if (!files.length) return;
-  if (tab === 'saved') { e.preventDefault(); return subOf('saved') === 'pop' ? addPop(files) : addBm(files) }
+  if (tab === 'saved') { e.preventDefault(); const ss = subOf('saved'); return ss === 'pop' ? addPop(files) : ss === 'palettes' ? addPalShot(files) : addBm(files) }
   if (tab === 'learn') { e.preventDefault(); return addUploads(files) }
   if (tab !== 'add' || sub !== 'news') return;
   e.preventDefault(); addImages(files)
@@ -2288,4 +2289,152 @@ async function deletePop(btn, id) {
     if (files.length) await commitFiles(files, `rm-inbox: delete pop culture ${id}`);
     pops = pops.filter(c => c.id !== id); drawPop();
   } catch (e) { btn.disabled = false; msg('popListMsg', 'err', esc(e.message)) }
+}
+
+// ---------- palette library (editor 2026-11-29: "install a section of colour palette which has been downloaded by agent · a button
+// that I can ss a palette and upload for it to be considered in the palette choices · mention the source of it where it was saved
+// from"). Reads Finance_Repo studio/palettes/library.json (engine/palette_seeds.py: Coolors' top 20 trending saved daily, tag pages a
+// post searched, the editor's uploads — every entry has `source` {name, page, url, via}). Upload writes straight to
+// studio/palettes/uploads/<id>/ shot.jpg + palette.json {id, name, note, hex, file, added, by} in one commit; the engine joins it to
+// the library on its next run (lib_load) and ranks it above trending palettes. Contract: Finance_Repo studio/schedule/README.md
+// § Palette library. Swatches here are the studio's own palettes shown as data, not this page's UI palette.
+var palLib = [], palUps = [], palF = 'all', palN = 40, palShot = null, palHexes = [], palLoading = false;
+const PAL_F = [['all', 'All'], ['yours', 'Yours'], ['daily', 'Coolors daily'], ['search', 'Coolors search'], ['used', 'Used']];
+const ink = h => { const n = parseInt(h.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#0d1222' : '#fff' };
+const swatches = (hex, edit) => hex.map((h, i) => `<span style="background:${esc(h)};color:${ink(h)}"${edit ? ` data-i="${i}" title="Tap to remove"` : ''}>${esc(h.slice(1))}${edit ? ' ×' : ''}</span>`).join('');
+async function rawText(path) {
+  const { tok, repo, branch } = cfg();
+  const r = await fetch(`${API}/repos/${repo}/contents/${path}?ref=${encodeURIComponent(branch)}`, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github.raw' }, cache: 'no-store' });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`GitHub ${r.status} reading ${path}`);
+  return r.text();
+}
+function shotHexes(bmp) {              // main colours of the screenshot, left → right: k-means on a 96-px copy
+  const s = Math.min(1, 96 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * s)); c.height = Math.max(1, Math.round(bmp.height * s));
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height).data, P = [];
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) P.push([d[i], d[i + 1], d[i + 2], (i / 4) % c.width]);
+  if (!P.length) return [];
+  const dist = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2, K = 8;
+  const C = [P[Math.floor(P.length / 2)].slice(0, 3)];
+  while (C.length < K) { let best = null, bd = -1; for (let i = 0; i < P.length; i += 3) { const m = Math.min(...C.map(q => dist(P[i], q))); if (m > bd) { bd = m; best = P[i] } } if (bd < 200) break; C.push(best.slice(0, 3)) }
+  let S;
+  for (let it = 0; it < 10; it++) {
+    S = C.map(() => [0, 0, 0, 0, 0, 0]);
+    for (const p of P) { let j = 0, m = 1e9; C.forEach((q, k) => { const v = dist(p, q); if (v < m) { m = v; j = k } }); const t = S[j]; t[0] += p[0]; t[1] += p[1]; t[2] += p[2]; t[3] += p[3]; t[4]++; t[5] += p[3] * p[3] }
+    S.forEach((t, k) => { if (t[4]) C[k] = [t[0] / t[4], t[1] / t[4], t[2] / t[4]] });
+  }
+  const out = [];
+  let cl = S.map((t, k) => { const x = t[4] ? t[3] / t[4] : 0; return { c: C[k], n: t[4], x, sd: t[4] ? Math.sqrt(Math.max(0, t[5] / t[4] - x * x)) : 0 } })
+    .filter(o => o.n / P.length >= 0.025);
+  const stripe = o => o.sd < c.width * 0.2;      // a palette strip's colour sits in one column; the page around it spans the width
+  if (cl.filter(stripe).length >= 3) cl = cl.filter(stripe);
+  cl.sort((a, b) => b.n - a.n).forEach(o => { if (!out.some(q => dist(q.c, o.c) < 28 * 28)) out.push(o) });
+  return out.slice(0, 8).sort((a, b) => a.x - b.x).map(o => '#' + o.c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase());
+}
+async function addPalShot(list) {
+  const f = [...list].find(f => f.type.startsWith('image/')); if (!f) return;
+  clearMsg('palMsg');
+  try {
+    const bmp = await createImageBitmap(f); palHexes = shotHexes(bmp); bmp.close && bmp.close();
+    if (palShot) URL.revokeObjectURL(palShot.url);
+    const blob = await compress(f); palShot = { blob, url: URL.createObjectURL(blob) };
+    $('palShot').src = palShot.url; $('palPrev').classList.remove('hide'); drawPalSw();
+    if (palHexes.length < 3) msg('palMsg', 'err', 'Couldn’t read 3 colours off this picture. Add them below, or try a tighter screenshot.');
+  } catch { msg('palMsg', 'err', `Couldn’t read ${esc(f.name || 'the image')}.`) }
+}
+function drawPalSw() {
+  $('palSw').innerHTML = swatches(palHexes, true) || '<span style="color:var(--sub)">no colours yet</span>';
+  $('palSw').querySelectorAll('[data-i]').forEach(sp => sp.onclick = () => { palHexes.splice(+sp.dataset.i, 1); drawPalSw() });
+  $('palSave').disabled = !palShot || palHexes.length < 3;
+}
+$('palDrop').onclick = e => { if (e.target.tagName !== 'INPUT') $('palFile').click() };
+$('palFile').onchange = () => { addPalShot($('palFile').files); $('palFile').value = '' };
+['dragenter', 'dragover'].forEach(ev => $('palDrop').addEventListener(ev, e => { e.preventDefault(); $('palDrop').classList.add('over') }));
+['dragleave', 'drop'].forEach(ev => $('palDrop').addEventListener(ev, e => { e.preventDefault(); $('palDrop').classList.remove('over') }));
+$('palDrop').addEventListener('drop', e => addPalShot(e.dataTransfer.files));
+$('palHexAdd').onclick = () => {
+  const v = $('palHex').value.trim().replace(/^#?/, '#').toUpperCase();
+  if (!/^#[0-9A-F]{6}$/.test(v)) return msg('palMsg', 'err', 'A colour is 6 hex digits, like #1B998B.');
+  clearMsg('palMsg'); if (palHexes.length < 10 && !palHexes.includes(v)) palHexes.push(v); $('palHex').value = ''; drawPalSw();
+};
+$('palHex').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('palHexAdd').click() } };
+$('palSave').onclick = async () => {
+  const btn = $('palSave'); if (!palShot || palHexes.length < 3) return;
+  btn.disabled = true; clearMsg('palMsg');
+  try {
+    const name = $('palName').value.trim(), id = `${istStamp()}-${slugify(name || 'palette').slice(0, 40) || 'palette'}`;
+    const added = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 19) + '+05:30';
+    const meta = { id, name: name || 'My palette', note: $('palNote').value.trim(), hex: palHexes.slice(), file: 'shot.jpg', added, by: 'rm-inbox' };
+    await commitFiles([{ path: `studio/palettes/uploads/${id}/shot.jpg`, b64: await readB64(palShot.blob) },
+      { path: `studio/palettes/uploads/${id}/palette.json`, b64: b64utf8(JSON.stringify(meta, null, 2) + '\n') }], `rm-inbox: palette ${id}`, p => bar('palBar', p));
+    URL.revokeObjectURL(palShot.url); palShot = null; palHexes = []; $('palPrev').classList.add('hide');
+    $('palName').value = ''; $('palNote').value = '';
+    palUps.unshift(meta); palF = 'yours'; drawPal();
+    msg('palMsg', 'ok', 'Saved. It joins the palette library at the next palette run and ranks first for the colorist.');
+  } catch (e) { msg('palMsg', 'err', esc(e.message)); btn.disabled = false }
+  bar('palBar', null);
+};
+$('palReload').onclick = () => loadPal(true);
+$('palMore').onclick = () => { palN += 40; drawPal() };
+async function loadPal(force) {
+  if (!Array.isArray(palLib)) return setTimeout(() => loadPal(force), 0);   // start-up: showSub runs before this part of the file
+  if (palLoading || !cfg().tok || (palLib.length && !force)) return palLib.length && drawPal(); palLoading = true;
+  try {
+    const { repo, branch } = cfg();
+    const [txt, tree] = await Promise.all([rawText('studio/palettes/library.json'), api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`)]);
+    palLib = txt ? (JSON.parse(txt).palettes || []) : [];
+    const paths = tree.tree.filter(t => t.type === 'blob' && /^studio\/palettes\/uploads\/[^/]+\/palette\.json$/.test(t.path)).map(t => t.path);
+    palUps = (await Promise.all(paths.map(p => jsonAt(p)))).filter(Boolean);
+    clearMsg('palListMsg'); drawPal();
+  } catch (e) { msg('palListMsg', 'err', esc(e.message)) }
+  palLoading = false;
+}
+function palKind(p) {
+  if (p.editor || p.pending) return 'yours';
+  return (p.source && p.source.via === 'daily top 20') || (!p.source && (p.pages || []).includes('trending')) ? 'daily' : 'search';
+}
+function palSource(p) {
+  if (p.pending) return 'Your screenshot · uploaded from RM Inbox · <b>waiting</b>: joins the library at the next palette run';
+  const s = p.source || { name: 'Coolors', page: 'Trending', url: 'https://coolors.co/palettes/trending', via: '' };
+  const where = s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)} · ${esc(s.page)}</a>` : `<b>${esc(s.name)}</b> · ${esc(s.page)}`;
+  const via = s.via === 'daily top 20' ? 'saved by the daily top-20 run' : s.via === 'editor upload' ? 'uploaded by you' : s.via ? `saved by a ${esc(s.via)}` : '';
+  return `Source: ${where}${via ? ' · ' + via : ''}`;
+}
+function drawPal() {
+  const inLib = new Set(palLib.map(p => p.upload).filter(Boolean)), libUp = Object.fromEntries(palLib.filter(p => p.upload).map(p => [p.upload, p]));
+  const pend = palUps.filter(u => !inLib.has(u.id)).map(u => ({ ...u, pending: true, first_seen: String(u.added || '').slice(0, 10), used_by: [] }));
+  const all = [...pend, ...[...palLib].sort((a, b) => (b.editor ? 1 : 0) - (a.editor ? 1 : 0) || (b.last_seen || '').localeCompare(a.last_seen || '') || (a.best_rank || 999) - (b.best_rank || 999))];
+  const hit = p => palF === 'all' || (palF === 'used' ? (p.used_by || []).length : palKind(p) === palF);
+  $('palFilter').innerHTML = PAL_F.map(([k, n]) => `<button class="${palF === k ? 'on' : ''}" data-f="${k}">${n} · ${all.filter(p => k === 'all' || (k === 'used' ? (p.used_by || []).length : palKind(p) === k)).length}</button>`).join('');
+  $('palFilter').querySelectorAll('button').forEach(b => b.onclick = () => { palF = b.dataset.f; palN = 40; drawPal() });
+  $('palCount').textContent = `${palLib.length} palettes in the library${pend.length ? ` · ${pend.length} waiting` : ''}`;
+  const shown = all.filter(hit);
+  $('palList').innerHTML = shown.slice(0, palN).map(p => {
+    const uid = p.pending ? p.id : p.upload, used = (p.used_by || []);
+    const meta = [p.pending ? '' : p.id, p.first_seen ? `saved ${fmtDate(p.first_seen)}` : '', p.days_trending ? `trending ${p.days_trending} day${p.days_trending > 1 ? 's' : ''}` : '', p.best_rank ? `best #${p.best_rank}` : '', p.likes ? `♥ ${esc(p.likes)}` : ''].filter(Boolean).join(' · ');
+    return `<div class="pal"><div class="palsw">${swatches(p.hex || [])}</div>
+      <div class="pn">${esc(p.name || 'untitled')}${palKind(p) === 'yours' ? '<span class="you">Yours</span>' : ''}</div>
+      <div class="psrc">${palSource(p)}</div>${p.note ? `<div class="pnote">${esc(p.note)}</div>` : ''}
+      <div class="psrc">${meta}${used.length ? ` · used by ${used.map(u => esc(u.slug)).join(', ')}` : ''}</div>
+      ${uid ? `<div class="pa"><button data-shot="${esc(uid)}" data-file="${esc((p.pending ? p.file : (p.source && p.source.file || '').split('/').pop()) || 'shot.jpg')}">Screenshot</button>${used.length ? '' : `<button class="del" data-del="${esc(uid)}">Delete</button>`}</div>` : ''}</div>`;
+  }).join('') || `<div class="empty">${all.length ? 'Nothing here.' : 'No palettes yet. The daily run saves Coolors’ top 20 trending each morning.'}</div>`;
+  $('palMore').classList.toggle('hide', shown.length <= palN);
+  $('palList').querySelectorAll('[data-shot]').forEach(b => b.onclick = async () => {
+    $('lbStrip').innerHTML = '<img alt="">'; $('lightbox').classList.remove('hide');
+    const u = await rawBlobUrl(`studio/palettes/uploads/${b.dataset.shot}/${b.dataset.file}`); const im = $('lbStrip').querySelector('img'); if (u && im) im.src = u;
+  });
+  $('palList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => deletePal(b, b.dataset.del));
+}
+async function deletePal(btn, id) {       // removes the upload folder; the engine drops its library entry on its next run (never once used)
+  if (!armTap(btn, 'Sure?')) return;
+  btn.disabled = true;
+  try {
+    const { repo, branch } = cfg();
+    const tree = await api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+    const files = tree.tree.filter(t => t.type === 'blob' && t.path.startsWith(`studio/palettes/uploads/${id}/`)).map(t => ({ path: t.path, del: true }));
+    if (files.length) await commitFiles(files, `rm-inbox: delete palette ${id}`);
+    palUps = palUps.filter(u => u.id !== id); palLib = palLib.filter(p => p.upload !== id); drawPal();
+  } catch (e) { btn.disabled = false; msg('palListMsg', 'err', esc(e.message)) }
 }
