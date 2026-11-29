@@ -148,9 +148,21 @@ input[type=file]::file-selector-button{font:inherit;font-weight:600;color:var(--
 .pop .pst{font-size:12px;font-weight:700;color:var(--sub)}
 .pop .pst.ready{color:var(--gain)}
 .pop .pa{display:flex;gap:14px;margin-top:4px}
-.pop .pa button{border:0;background:none;font:inherit;font-size:12px;font-weight:700;color:var(--blue);padding:4px 0}
-.pop .pa button.del{color:var(--loss)}
-.pop .pa button.armed{background:var(--loss);color:#fff;border-radius:8px;padding:4px 8px}
+.pal{background:var(--surf);border-radius:18px;box-shadow:var(--shadow);padding:10px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.palsw{display:flex;height:52px;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.palsw span{flex:1;display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px;font-size:10px;font-weight:700;letter-spacing:.02em}
+.palsw.edit{height:64px;margin-top:10px}.palsw.edit span{cursor:pointer}
+.palshot{display:block;max-width:100%;max-height:180px;border-radius:12px;margin:12px auto 0}
+.palhex{gap:8px;margin-top:8px}.palhex input{flex:1;min-width:0}
+.pal .pn{font-size:15px;font-weight:700;word-break:break-word}
+.pal .psrc{color:var(--sub);word-break:break-word}.pal .psrc a{color:var(--blue);font-weight:650;text-decoration:none}
+.pal .psrc b{color:var(--ink)}
+.pal .you{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(10,92,255,.1);color:var(--blue);margin-left:6px;vertical-align:2px}
+.pal .pnote{color:var(--ink);word-break:break-word}
+.pal .pa{display:flex;gap:14px}
+.pop .pa button,.pal .pa button{border:0;background:none;font:inherit;font-size:12px;font-weight:700;color:var(--blue);padding:4px 0}
+.pop .pa button.del,.pal .pa button.del{color:var(--loss)}
+.pop .pa button.armed,.pal .pa button.armed{background:var(--loss);color:#fff;border-radius:8px;padding:4px 8px}
 .hide{display:none!important}
 .foot{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--sub);margin-top:8px}
 .foot button{background:none;border:0;font:inherit;color:var(--loss);font-weight:600}
@@ -522,7 +534,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 
     <!-- Bookmarks: the one place to save anything; a bookmark with pictures can be picked as artwork in Pre & Post and Newsroom -->
     <section data-pane="saved" class="hide">
-      <div class="seg" data-seg="saved" data-noswipe><button data-s="bookmarks">Bookmarks</button><button data-s="pop">Pop culture</button></div>
+      <div class="seg" data-seg="saved" data-noswipe><button data-s="bookmarks">Bookmarks</button><button data-s="pop">Pop culture</button><button data-s="palettes">Palettes</button></div>
       <div data-sub="bookmarks" class="hide">
       <div class="card">
         <h2>Save artwork</h2>
@@ -564,6 +576,32 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       <div class="seg" id="popFilter" data-noswipe></div>
       <div class="msg" id="popListMsg"></div>
       <div class="poplist" id="popList"><div class="empty">Loading…</div></div>
+      </div>
+      <div data-sub="palettes" class="hide">
+      <div class="card">
+        <h2>Add your palette</h2>
+        <p class="pophelp">Screenshot a palette you like (Coolors, Pinterest, a film still, anything) and upload it. The colours are read off the picture; tap a swatch to drop it. Your palettes rank first when the colorist picks seeds for a post.</p>
+        <div class="drop" id="palDrop">Screenshot: paste, drop, or <b>choose</b>
+          <input id="palFile" type="file" accept="image/*" class="hide"></div>
+        <div id="palPrev" class="hide">
+          <img id="palShot" class="palshot" alt="">
+          <div class="palsw edit" id="palSw"></div>
+          <div class="row palhex"><input id="palHex" placeholder="add a colour: #1B998B" autocapitalize="off" enterkeyhint="done" maxlength="7"><button class="btn ghost small" id="palHexAdd" type="button">Add</button></div>
+          <label for="palName">Name</label>
+          <input id="palName" enterkeyhint="done" placeholder="optional: e.g. Monsoon teal" maxlength="60">
+          <label for="palNote">Note</label>
+          <textarea id="palNote" enterkeyhint="done" rows="2" placeholder="optional: what you like in it, where it would fit"></textarea>
+        </div>
+        <div style="height:14px"></div>
+        <button class="btn primary" id="palSave" disabled>Save to palette library</button>
+        <div class="bar" id="palBar"><i></i></div>
+        <div class="msg" id="palMsg"></div>
+      </div>
+      <div class="row" style="justify-content:space-between;margin:0 2px 8px"><p class="hint" id="palCount" style="margin:0">—</p><button class="btn ghost small" id="palReload" type="button">Reload</button></div>
+      <div class="seg" id="palFilter" data-noswipe></div>
+      <div class="msg" id="palListMsg"></div>
+      <div class="poplist" id="palList"><div class="empty">Loading…</div></div>
+      <div style="height:12px"></div><button class="btn ghost hide" id="palMore" style="width:100%">Show more</button>
       </div>
     </section>
 
