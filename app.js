@@ -461,6 +461,45 @@ function drawPlaybook() {
 }
 $('pbReload').onclick = () => loadPlaybook(true);
 
+// ---------- Carousel strategy (editor 2026-11-29: "Implement the carousel strategy in the RM app as well. To have an easy look also") ----------
+// Finance_Repo studio/shapes.json (the shapes, the always-on checks, names) + studio/ledger/shapes.json (which post used which shape,
+// written by engine/carousel.py on a PASS render) → at a glance; studio/SHAPES.md in full below (same renderer as the Playbook).
+let stData = null;
+async function loadStrategy(force) {
+  if (stData && !force) return drawStrategy();
+  try {
+    const [cfgJ, md] = await Promise.all([jsonAt('studio/shapes.json'), fileText('studio/SHAPES.md')]);
+    if (!cfgJ) throw new Error('studio/shapes.json is missing.');
+    const led = (await jsonAt('studio/ledger/shapes.json')) || {};
+    stData = { cfg: cfgJ, led, md }; clearMsg('stMsg'); drawStrategy();
+  } catch (e) { msg('stMsg', 'err', esc(e.message || 'Could not read the carousel strategy.')) }
+}
+function drawStrategy() {
+  const { cfg: c, led, md } = stData, nm = k => (c.names || {})[k] || k;
+  const posts = Object.entries(led).sort((a, b) => String(b[1].postDate).localeCompare(String(a[1].postDate)));
+  const dd = posts.filter(([slug]) => /^(midday|evening)-/.test(slug)), rest = c.rest || 3;
+  const resting = {}; dd.slice(0, rest).forEach(([slug, v]) => { if (!resting[v.shape]) resting[v.shape] = slug });
+  $('stStamp').textContent = `${Object.keys(c.shapes).length} shapes · ${(c.alwaysOn || []).length} checks · live from the repo`;
+  const shape = ([k, v]) => {
+    const later = v.status === 'later', r = resting[k];
+    const pill = later ? '<span class="pill later">Later · roundups</span>' : r ? `<span class="pill rest">Resting · ${esc(r)}</span>` : '<span class="pill ok">Ready</span>';
+    return `<div class="st-shape"><h3><span>${esc(nm(k))}</span>${pill}</h3><p><b>Spine:</b> ${esc(v.spine)}</p>${v.bestFor ? `<p><b>Best for:</b> ${esc(v.bestFor)}</p>` : ''}</div>`;
+  };
+  const sh = Object.entries(c.shapes), deep = sh.filter(([, v]) => v.for === 'deep dive'), round = sh.filter(([, v]) => v.for !== 'deep dive');
+  $('stGlance').innerHTML = `
+    <div class="card"><h2>How a post is made</h2>
+      <div class="st-flow"><span class="step">1 · The story</span><span class="arr">→</span><span class="step">2 · One shape</span><span class="arr">→</span><span class="step">3 · Slide kinds</span><span class="arr">→</span><span class="step">4 · The checks</span></div>
+      <p class="hint" style="margin:6px 0 0">A shape rests ${rest} deep dives. Neighbouring slides are never the same kind (${esc((c.kinds || []).join(', '))}).${c.status && c.status.pilots ? ' ' + esc(c.status.pilots) + '.' : ''}</p></div>
+    <div class="card"><h2>Deep-dive shapes</h2><div class="st-shapes">${deep.map(shape).join('')}</div></div>
+    <div class="card"><h2>Every post must</h2><ul class="st-rules">${(c.alwaysOn || []).map(r => `<li><b>${esc(r.rule)}</b>${esc(r.what)}</li>`).join('')}</ul></div>
+    <div class="card"><h2>Recent posts</h2><div class="st-posts">${posts.length ? posts.slice(0, 8).map(([slug, v]) =>
+      `<div><b>${esc(v.title || slug)}</b><br><span class="k">${esc(String(v.postDate || ''))} · ${esc(nm(v.shape))} · ${esc((v.kinds || []).filter(Boolean).join(' → '))}</span></div>`).join('')
+      : '<div class="hint">No post with a shape yet.</div>'}</div></div>
+    <div class="card"><h2>Roundup shapes</h2><div class="st-shapes">${round.map(shape).join('')}</div></div>`;
+  $('stBody').innerHTML = mdRender(md.replace(/^# .*\n/m, ''), '') || '<div class="empty">Nothing here yet.</div>';
+}
+$('stReload').onclick = () => loadStrategy(true);
+
 // ---------- Market calendar (editor 2026-11-28: "add NSE calendar") ----------
 // Today's four posts from recurring.json (the scheduler's truth) and NSE trading holidays from market-holidays.json
 // (Finance_Repo studio/schedule: dates per year as lists, names in "names"); posts skip these days by themselves.
@@ -510,7 +549,7 @@ $('forget').onclick = () => { if (armTap($('forget'), 'Tap again to forget')) { 
 let statusTimer = null;
 const TITLE = { today: 'Pre & Post Market', add: 'Newsroom', saved: 'Artwork', studio: 'Studio', learn: 'Learning center', more: 'More' };
 const OLDTAB = { refs: 'learn', news: 'add', plan: 'today', library: 'more', status: 'more' };
-const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop'], more: ['library', 'mine', 'status', 'rules', 'playbook'] };
+const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop'], more: ['library', 'mine', 'status', 'rules', 'playbook', 'strategy'] };
 const subOf = g => { const v = store.get('rm.sub.' + g); return SUBS[g].includes(v) ? v : SUBS[g][0] };
 // ---------- Claude usage left (editor 2026-11-27: "I want to know usage left only … and when it refreshes back") ----------
 // Finance_Repo's usage Action (every 3 h, after every build, and on Refresh) writes usage.json on the `usage` branch:
@@ -584,6 +623,7 @@ function showSub(g, s) {
   if (s === 'mine') loadMyRefs();
   if (s === 'rules') loadRules();
   if (s === 'playbook') loadPlaybook();
+  if (s === 'strategy') loadStrategy();
   if (s === 'status') { loadStatus(); statusTimer = setInterval(loadStatus, 15000) }
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { showTab(b.dataset.tab); window.scrollTo({ top: 0 }) });
