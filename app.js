@@ -2298,7 +2298,7 @@ async function deletePop(btn, id) {
 // studio/palettes/uploads/<id>/ shot.jpg + palette.json {id, name, note, hex, file, added, by} in one commit; the engine joins it to
 // the library on its next run (lib_load) and ranks it above trending palettes. Contract: Finance_Repo studio/schedule/README.md
 // § Palette library. Swatches here are the studio's own palettes shown as data, not this page's UI palette.
-var palLib = [], palUps = [], palF = 'all', palN = 40, palShot = null, palHexes = [], palLoading = false;
+var palLib = [], palUps = [], palRm = new Set(), palF = 'all', palN = 40, palShot = null, palHexes = [], palLoading = false;
 const PAL_F = [['all', 'All'], ['yours', 'Yours'], ['daily', 'Coolors daily'], ['search', 'Coolors search'], ['used', 'Used']];
 const ink = h => { const n = parseInt(h.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#0d1222' : '#fff' };
 const swatches = (hex, edit) => hex.map((h, i) => `<span style="background:${esc(h)};color:${ink(h)}"${edit ? ` data-i="${i}" title="Tap to remove"` : ''}>${esc(h.slice(1))}${edit ? ' ×' : ''}</span>`).join('');
@@ -2383,14 +2383,20 @@ async function loadPal(force) {
   if (palLoading || !cfg().tok || (palLib.length && !force)) return palLib.length && drawPal(); palLoading = true;
   try {
     const { repo, branch } = cfg();
-    const [txt, tree] = await Promise.all([rawText('studio/palettes/library.json'), api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`)]);
+    const [txt, tree, rm] = await Promise.all([rawText('studio/palettes/library.json'), api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`), rawText(PAL_RM)]);
     palLib = txt ? (JSON.parse(txt).palettes || []) : [];
+    palRm = new Set((rm ? JSON.parse(rm).removed || [] : []).map(r => palKey(r.hex)));
     const paths = tree.tree.filter(t => t.type === 'blob' && /^studio\/palettes\/uploads\/[^/]+\/palette\.json$/.test(t.path)).map(t => t.path);
     palUps = (await Promise.all(paths.map(p => jsonAt(p)))).filter(Boolean);
     clearMsg('palListMsg'); drawPal();
   } catch (e) { msg('palListMsg', 'err', esc(e.message)) }
   palLoading = false;
 }
+// Delete on any palette (editor 2026-11-29: "option if i want to delete a pallate shortlisted by agent"): an unused upload of yours
+// loses its folder; every other palette goes on studio/palettes/removed.json {removed: [{id, name, hex, at, by, note}]} and the engine
+// drops it from the library, never saves it again and never offers it to a post (kept, flagged `removed`, if a post already used it).
+const PAL_RM = 'studio/palettes/removed.json';
+const palKey = hex => (hex || []).map(h => String(h).replace('#', '').toUpperCase()).join('-');
 function palKind(p) {
   if (p.editor || p.pending) return 'yours';
   return (p.source && p.source.via === 'daily top 20') || (!p.source && (p.pages || []).includes('trending')) ? 'daily' : 'search';
@@ -2405,11 +2411,11 @@ function palSource(p) {
 function drawPal() {
   const inLib = new Set(palLib.map(p => p.upload).filter(Boolean)), libUp = Object.fromEntries(palLib.filter(p => p.upload).map(p => [p.upload, p]));
   const pend = palUps.filter(u => !inLib.has(u.id)).map(u => ({ ...u, pending: true, first_seen: String(u.added || '').slice(0, 10), used_by: [] }));
-  const all = [...pend, ...[...palLib].sort((a, b) => (b.editor ? 1 : 0) - (a.editor ? 1 : 0) || (b.last_seen || '').localeCompare(a.last_seen || '') || (a.best_rank || 999) - (b.best_rank || 999))];
+  const all = [...pend, ...palLib.filter(p => !p.removed && !palRm.has(palKey(p.hex))).sort((a, b) => (b.editor ? 1 : 0) - (a.editor ? 1 : 0) || (b.last_seen || '').localeCompare(a.last_seen || '') || (a.best_rank || 999) - (b.best_rank || 999))];
   const hit = p => palF === 'all' || (palF === 'used' ? (p.used_by || []).length : palKind(p) === palF);
   $('palFilter').innerHTML = PAL_F.map(([k, n]) => `<button class="${palF === k ? 'on' : ''}" data-f="${k}">${n} · ${all.filter(p => k === 'all' || (k === 'used' ? (p.used_by || []).length : palKind(p) === k)).length}</button>`).join('');
   $('palFilter').querySelectorAll('button').forEach(b => b.onclick = () => { palF = b.dataset.f; palN = 40; drawPal() });
-  $('palCount').textContent = `${palLib.length} palettes in the library${pend.length ? ` · ${pend.length} waiting` : ''}`;
+  $('palCount').textContent = `${all.length - pend.length} palettes in the library${pend.length ? ` · ${pend.length} waiting` : ''}`;
   const shown = all.filter(hit);
   $('palList').innerHTML = shown.slice(0, palN).map(p => {
     const uid = p.pending ? p.id : p.upload, used = (p.used_by || []);
@@ -2418,7 +2424,7 @@ function drawPal() {
       <div class="pn">${esc(p.name || 'untitled')}${palKind(p) === 'yours' ? '<span class="you">Yours</span>' : ''}</div>
       <div class="psrc">${palSource(p)}</div>${p.note ? `<div class="pnote">${esc(p.note)}</div>` : ''}
       <div class="psrc">${meta}${used.length ? ` · used by ${used.map(u => esc(u.slug)).join(', ')}` : ''}</div>
-      ${uid ? `<div class="pa"><button data-shot="${esc(uid)}" data-file="${esc((p.pending ? p.file : (p.source && p.source.file || '').split('/').pop()) || 'shot.jpg')}">Screenshot</button>${used.length ? '' : `<button class="del" data-del="${esc(uid)}">Delete</button>`}</div>` : ''}</div>`;
+      <div class="pa">${uid ? `<button data-shot="${esc(uid)}" data-file="${esc((p.pending ? p.file : (p.source && p.source.file || '').split('/').pop()) || 'shot.jpg')}">Screenshot</button>` : ''}${uid && !used.length ? `<button class="del" data-del="${esc(uid)}">Delete</button>` : `<button class="del" data-rm="${esc(p.id)}">Delete</button>`}</div></div>`;
   }).join('') || `<div class="empty">${all.length ? 'Nothing here.' : 'No palettes yet. The daily run saves Coolors’ top 20 trending each morning.'}</div>`;
   $('palMore').classList.toggle('hide', shown.length <= palN);
   $('palList').querySelectorAll('[data-shot]').forEach(b => b.onclick = async () => {
@@ -2426,6 +2432,20 @@ function drawPal() {
     const u = await rawBlobUrl(`studio/palettes/uploads/${b.dataset.shot}/${b.dataset.file}`); const im = $('lbStrip').querySelector('img'); if (u && im) im.src = u;
   });
   $('palList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => deletePal(b, b.dataset.del));
+  $('palList').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removePal(b, palLib.find(p => p.id === b.dataset.rm)));
+}
+async function removePal(btn, p) {
+  if (!p || !armTap(btn, 'Sure?')) return;
+  btn.disabled = true;
+  try {
+    const txt = await rawText(PAL_RM);       // read fresh right before the write so a delete from another tab isn't lost
+    const data = txt ? JSON.parse(txt) : { about: 'palettes the editor deleted (RM Inbox → Artwork → Palettes → Delete, or `palette_seeds.py remove`): never saved again, never offered to a post (editor 2026-11-29)', removed: [] };
+    if (!(data.removed || []).some(r => palKey(r.hex) === palKey(p.hex))) {
+      (data.removed = data.removed || []).push({ id: p.id, name: p.name || '', hex: p.hex, at: new Date().toISOString(), by: 'rm-inbox', note: '' });
+      await commitFiles([{ path: PAL_RM, b64: b64utf8(JSON.stringify(data, null, 1) + '\n') }], `rm-inbox: delete palette ${p.id}`);
+    }
+    palRm.add(palKey(p.hex)); drawPal();
+  } catch (e) { btn.disabled = false; msg('palListMsg', 'err', esc(e.message)) }
 }
 async function deletePal(btn, id) {       // removes the upload folder; the engine drops its library entry on its next run (never once used)
   if (!armTap(btn, 'Sure?')) return;
