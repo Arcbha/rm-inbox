@@ -464,21 +464,25 @@ $('pbReload').onclick = () => loadPlaybook(true);
 // ---------- Market calendar (editor 2026-11-28: "add NSE calendar") ----------
 // Today's four posts from recurring.json (the scheduler's truth) and NSE trading holidays from market-holidays.json
 // (Finance_Repo studio/schedule: dates per year as lists, names in "names"); posts skip these days by themselves.
+const WD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const CAL_RUNS = [['premarket', 'Pre-market post'], ['midday-menu', 'Midday menu'], ['midday', 'Midday deep dive'], ['postmarket', 'Post-market post'], ['evening-menu', 'Evening menu'], ['evening', 'Evening deep dive']];
 async function loadCalendar(paths, rec) {
   const today = istDay(), wd = new Date(today + 'T12:00:00Z').getUTCDay(), weekend = wd === 0 || wd === 6;
   const hol = paths.includes('studio/schedule/market-holidays.json') ? await jsonAt('studio/schedule/market-holidays.json') : null;
   const names = (hol && hol.names) || {}, dates = hol ? Object.entries(hol).filter(([k, v]) => /^\d{4}$/.test(k) && Array.isArray(v)).flatMap(([, v]) => v) : [];
-  const closed = weekend || dates.includes(today);
-  $('calHint').textContent = closed ? `${fmtDate(today)} · market closed${dates.includes(today) ? ' — ' + (names[today] || 'NSE holiday') : ' (weekend)'} · no posts run` : `${fmtDate(today)} · market day · times in IST`;
+  const closed = weekend || dates.includes(today), hday = dates.includes(today);
   const runs = (rec && rec.runs) || [];
+  // a run skips today when today isn't one of its days, or it is a market-days run on an NSE holiday (Finance_Repo engine/schedule.py _due)
+  const skips = r => !(r.days || 'mon,tue,wed,thu,fri').split(',').includes(WD[wd]) || (r.market_days && hday);
+  const live = runs.filter(r => CAL_RUNS.some(([id]) => id === r.id) && r.enabled !== false && !skips(r));
+  $('calHint').textContent = closed ? `${fmtDate(today)} · market closed${hday ? ' — ' + (names[today] || 'NSE holiday') : ' (weekend)'} · ${live.length ? 'only the midday deep dive runs' : 'no posts run'}` : `${fmtDate(today)} · market day · times in IST`;
   $('calToday').innerHTML = '<div class="cal">' + CAL_RUNS.map(([id, label]) => { const r = runs.find(x => x.id === id); if (!r) return '';
-    return `<span class="t">${esc(r.at)}</span><span>${label}</span><span class="o">${r.enabled === false ? 'off' : closed ? 'skips today' : 'on'}</span>` }).join('') + '</div>';
+    return `<span class="t">${esc(r.at)}</span><span>${label}</span><span class="o">${r.enabled === false ? 'off' : skips(r) ? 'skips today' : 'on'}</span>` }).join('') + '</div>';
   const up = dates.filter(d => d >= today).sort().slice(0, 8);
   const yr = new Date().getFullYear(), next = String(yr + 1);
   const missing = !(hol && Array.isArray(hol[next])) ? `<p class="hint" style="margin:6px 0 0">NSE hasn't published its ${next} holidays in the studio yet (it usually does in mid-December); Claude adds them then.</p>` : '';
   $('calHol').innerHTML = '<h3 style="margin:4px 0">NSE holidays ahead</h3>' + (up.length ? '<div class="cal">' + up.map(d =>
-    `<span class="t">${esc(fmtDate(d))}</span><span>${esc(names[d] || 'Trading holiday')}</span><span class="o">no posts</span>`).join('') + '</div>' : '<div class="empty">None left on the list.</div>') + missing;
+    `<span class="t">${esc(fmtDate(d))}</span><span>${esc(names[d] || 'Trading holiday')}</span><span class="o">midday only</span>`).join('') + '</div>' : '<div class="empty">None left on the list.</div>') + missing;
 }
 
 // ---------- setup ----------
@@ -1585,7 +1589,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-runb
 // ---------- deep dives (editor 2026-11-27, Finance_Repo studio/schedule/DEEPDIVE.md) ----------
 // news/deepdive/<date>/<midday|evening>.json: 4–5 candidates (one stock/company, sector or macro theme each). Build this → chosen +
 // a build request; Skip today → skipped; nothing by the build time → the scheduler builds the top pick with the next artwork.
-const DD = { midday: { el: 'ddMid', name: 'Midday', menu: '10:30 am', build: '11:30 am', runs: ['midday-menu', 'midday'] },
+const DD = { midday: { el: 'ddMid', name: 'Midday', menu: '11:30 am', build: '12:30 pm', runs: ['midday-menu', 'midday'] },
   evening: { el: 'ddEve', name: 'Evening', menu: '6:30 pm', build: '7:30 pm', runs: ['evening-menu', 'evening'] } };
 const LENS = { stock: 'Stock', company: 'Company', sector: 'Sector', macro: 'Macro' };
 let ddMenu = {}, ddBusy = {};
@@ -1593,7 +1597,11 @@ async function loadDeepDives(paths, rec) {
   for (const [ed, D] of Object.entries(DD)) {
     const runs = (rec && rec.runs || []).filter(r => D.runs.includes(r.id));
     const on = runs.length && runs.every(r => r.enabled !== false);
-    $(D.el + 'Hint').innerHTML = runs.length ? `<span class="pill ${on ? 'on' : 'off'}">${on ? 'ON' : 'OFF'}</span> Mon–Fri · menu ${D.menu} · builds ${D.build} IST` : 'Not set up yet.';
+    const ampm = t => { const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` };
+    const mr = runs.find(r => r.kind === 'menu'), br = runs.find(r => r.kind !== 'menu');
+    if (mr) D.menu = ampm(mr.at); if (br) D.build = ampm(br.at);
+    D.days = runs.length && runs.every(r => (r.days || '').split(',').length === 7) ? 'Every day' : 'Mon–Fri';
+    $(D.el + 'Hint').innerHTML = runs.length ? `<span class="pill ${on ? 'on' : 'off'}">${on ? 'ON' : 'OFF'}</span> ${D.days} · menu ${D.menu} · builds ${D.build} IST` : 'Not set up yet.';
     const tg = $(D.el + 'Toggle'); tg.textContent = on ? 'Turn off' : 'Turn on'; tg.disabled = !runs.length || !!ddBusy[ed]; tg.dataset.on = on ? '1' : '';
     const p = `news/deepdive/${istDay()}/${ed}.json`;
     if (ddBusy[ed]) continue;
@@ -1673,8 +1681,8 @@ async function ddToggle(ed) {
       return [{ path: 'studio/schedule/recurring.json', b64: b64utf8(JSON.stringify(j, null, 2) + '\n') }];
     });
     tg.dataset.on = turnOn ? '1' : ''; tg.textContent = turnOn ? 'Turn off' : 'Turn on';
-    $(D.el + 'Hint').innerHTML = `<span class="pill ${turnOn ? 'on' : 'off'}">${turnOn ? 'ON' : 'OFF'}</span> Mon–Fri · menu ${D.menu} · builds ${D.build} IST`;
-    msg(D.el + 'Msg', 'ok', turnOn ? `On — a menu every market day at ${D.menu}.` : `Off — no ${D.name.toLowerCase()} deep dive until you turn it on.`);
+    $(D.el + 'Hint').innerHTML = `<span class="pill ${turnOn ? 'on' : 'off'}">${turnOn ? 'ON' : 'OFF'}</span> ${D.days || 'Mon–Fri'} · menu ${D.menu} · builds ${D.build} IST`;
+    msg(D.el + 'Msg', 'ok', turnOn ? `On — a menu ${D.days === 'Every day' ? 'every day' : 'every market day'} at ${D.menu}.` : `Off — no ${D.name.toLowerCase()} deep dive until you turn it on.`);
   } catch (e) { msg(D.el + 'Msg', 'err', esc(e.message)) }
   ddBusy[ed] = false; tg.disabled = false;
 }
