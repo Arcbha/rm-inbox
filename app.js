@@ -2395,6 +2395,7 @@ async function loadPal(force) {
 // Delete on any palette (editor 2026-11-29: "option if i want to delete a pallate shortlisted by agent"): an unused upload of yours
 // loses its folder; every other palette goes on studio/palettes/removed.json {removed: [{id, name, hex, at, by, note}]} and the engine
 // drops it from the library, never saves it again and never offers it to a post (kept, flagged `removed`, if a post already used it).
+// One-hue palettes a post used stay in the library flagged `one_hue` (engine/palette_seeds.py tidy) — hidden here like `removed`.
 const PAL_RM = 'studio/palettes/removed.json';
 const palKey = hex => (hex || []).map(h => String(h).replace('#', '').toUpperCase()).join('-');
 function palKind(p) {
@@ -2411,7 +2412,7 @@ function palSource(p) {
 function drawPal() {
   const inLib = new Set(palLib.map(p => p.upload).filter(Boolean)), libUp = Object.fromEntries(palLib.filter(p => p.upload).map(p => [p.upload, p]));
   const pend = palUps.filter(u => !inLib.has(u.id)).map(u => ({ ...u, pending: true, first_seen: String(u.added || '').slice(0, 10), used_by: [] }));
-  const all = [...pend, ...palLib.filter(p => !p.removed && !palRm.has(palKey(p.hex))).sort((a, b) => (b.editor ? 1 : 0) - (a.editor ? 1 : 0) || (b.last_seen || '').localeCompare(a.last_seen || '') || (a.best_rank || 999) - (b.best_rank || 999))];
+  const all = [...pend, ...palLib.filter(p => !p.removed && !p.one_hue && !palRm.has(palKey(p.hex))).sort((a, b) => (b.editor ? 1 : 0) - (a.editor ? 1 : 0) || (b.last_seen || '').localeCompare(a.last_seen || '') || (a.best_rank || 999) - (b.best_rank || 999))];
   const hit = p => palF === 'all' || (palF === 'used' ? (p.used_by || []).length : palKind(p) === palF);
   $('palFilter').innerHTML = PAL_F.map(([k, n]) => `<button class="${palF === k ? 'on' : ''}" data-f="${k}">${n} · ${all.filter(p => k === 'all' || (k === 'used' ? (p.used_by || []).length : palKind(p) === k)).length}</button>`).join('');
   $('palFilter').querySelectorAll('button').forEach(b => b.onclick = () => { palF = b.dataset.f; palN = 40; drawPal() });
