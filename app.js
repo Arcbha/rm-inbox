@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-11-28d';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-11-29a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -2299,7 +2299,7 @@ async function deletePop(btn, id) {
 // the library on its next run (lib_load) and ranks it above trending palettes. Contract: Finance_Repo studio/schedule/README.md
 // § Palette library. Swatches here are the studio's own palettes shown as data, not this page's UI palette.
 var palLib = [], palUps = [], palRm = new Set(), palF = 'all', palN = 40, palShot = null, palHexes = [], palLoading = false;
-const PAL_F = [['all', 'All'], ['yours', 'Yours'], ['daily', 'Coolors daily'], ['search', 'Coolors search'], ['used', 'Used']];
+const PAL_F = [['all', 'All'], ['yours', 'Yours'], ['coolors', 'Coolors'], ['colorhunt', 'Color Hunt'], ['used', 'Used']];
 const ink = h => { const n = parseInt(h.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#0d1222' : '#fff' };
 const swatches = (hex, edit) => hex.map((h, i) => `<span style="background:${esc(h)};color:${ink(h)}"${edit ? ` data-i="${i}" title="Tap to remove"` : ''}>${esc(h.slice(1))}${edit ? ' ×' : ''}</span>`).join('');
 async function rawText(path) {
@@ -2383,7 +2383,8 @@ async function loadPal(force) {
   if (palLoading || !cfg().tok || (palLib.length && !force)) return palLib.length && drawPal(); palLoading = true;
   try {
     const { repo, branch } = cfg();
-    const [txt, tree, rm] = await Promise.all([rawText('studio/palettes/library.json'), api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`), rawText(PAL_RM)]);
+    const [txt, tree, rm, aud] = await Promise.all([rawText('studio/palettes/library.json'), api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`), rawText(PAL_RM), rawText('studio/palettes/audit.json').catch(() => null)]);
+    try { drawPalAudit(aud ? JSON.parse(aud) : null) } catch { drawPalAudit(null) }
     palLib = txt ? (JSON.parse(txt).palettes || []) : [];
     palRm = new Set((rm ? JSON.parse(rm).removed || [] : []).map(r => palKey(r.hex)));
     const paths = tree.tree.filter(t => t.type === 'blob' && /^studio\/palettes\/uploads\/[^/]+\/palette\.json$/.test(t.path)).map(t => t.path);
@@ -2398,15 +2399,24 @@ async function loadPal(force) {
 // One-hue palettes a post used stay in the library flagged `one_hue` (engine/palette_seeds.py tidy) — hidden here like `removed`.
 const PAL_RM = 'studio/palettes/removed.json';
 const palKey = hex => (hex || []).map(h => String(h).replace('#', '').toUpperCase()).join('-');
-function palKind(p) {
+function palKind(p) {     // by source (editor 2026-11-29: Coolors + Color Hunt, balanced; tags logic removed)
   if (p.editor || p.pending) return 'yours';
-  return (p.source && p.source.via === 'daily top 20') || (!p.source && (p.pages || []).includes('trending')) ? 'daily' : 'search';
+  return p.source && p.source.name === 'Color Hunt' ? 'colorhunt' : 'coolors';
+}
+// Sourcing audit (editor 2026-11-29: "audit … after 3 days sourcing of palettes is working fine and … no one source palettes are more
+// or less"): Finance_Repo studio/palettes/audit.json {date, ok, every_days, mix, rows[]} written by engine/palette_seeds.py audit.
+function drawPalAudit(a) {
+  const el = $('palAudit'); if (!a || !a.date) { el.classList.add('hide'); return }
+  const mix = Object.entries(a.mix || {}).map(([k, v]) => `${esc(k)} ${v}`).join(' · ');
+  el.querySelector('summary').innerHTML = `${a.ok ? '✓' : '✗'} Sourcing check ${fmtDate(a.date)}${a.ok ? ' · all good' : ' · ' + a.rows.filter(r => r.startsWith('✗')).length + ' problem(s)'}${mix ? ' · ' + mix : ''}`;
+  el.querySelector('div').textContent = (a.rows || []).join('\n') + `\nRuns every ${a.every_days || 3} days.`;
+  el.classList.remove('hide');
 }
 function palSource(p) {
   if (p.pending) return 'Your screenshot · uploaded from RM Inbox · <b>waiting</b>: joins the library at the next palette run';
   const s = p.source || { name: 'Coolors', page: 'Trending', url: 'https://coolors.co/palettes/trending', via: '' };
   const where = s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)} · ${esc(s.page)}</a>` : `<b>${esc(s.name)}</b> · ${esc(s.page)}`;
-  const via = s.via === 'daily top 20' ? 'saved by the daily top-20 run' : s.via === 'editor upload' ? 'uploaded by you' : s.via ? `saved by a ${esc(s.via)}` : '';
+  const via = s.via === 'daily top 20' || s.via === 'daily run' ? 'saved by the daily run' : s.via === 'editor upload' ? 'uploaded by you' : s.via ? `saved by a ${esc(s.via)}` : '';
   return `Source: ${where}${via ? ' · ' + via : ''}`;
 }
 function drawPal() {
@@ -2426,7 +2436,7 @@ function drawPal() {
       <div class="psrc">${palSource(p)}</div>${p.note ? `<div class="pnote">${esc(p.note)}</div>` : ''}
       <div class="psrc">${meta}${used.length ? ` · used by ${used.map(u => esc(u.slug)).join(', ')}` : ''}</div>
       <div class="pa">${uid ? `<button data-shot="${esc(uid)}" data-file="${esc((p.pending ? p.file : (p.source && p.source.file || '').split('/').pop()) || 'shot.jpg')}">Screenshot</button>` : ''}${uid && !used.length ? `<button class="del" data-del="${esc(uid)}">Delete</button>` : `<button class="del" data-rm="${esc(p.id)}">Delete</button>`}</div></div>`;
-  }).join('') || `<div class="empty">${all.length ? 'Nothing here.' : 'No palettes yet. The daily run saves Coolors’ top 20 trending each morning.'}</div>`;
+  }).join('') || `<div class="empty">${all.length ? 'Nothing here.' : 'No palettes yet. The daily run saves Coolors’ trending and Color Hunt’s popular palettes each day.'}</div>`;
   $('palMore').classList.toggle('hide', shown.length <= palN);
   $('palList').querySelectorAll('[data-shot]').forEach(b => b.onclick = async () => {
     $('lbStrip').innerHTML = '<img alt="">'; $('lightbox').classList.remove('hide');
