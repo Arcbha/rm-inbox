@@ -1,9 +1,9 @@
-// Rupee Mechanics (RM Inbox) — feeds the Rupee Mechanics studio through the GitHub REST API.
+// The Rupee Magazine (RM Inbox) — feeds The Rupee Magazine studio through the GitHub REST API.
 // The token lives only in this browser's localStorage and is sent only to api.github.com.
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-11-29a';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-11-30a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -290,6 +290,7 @@ function closeEditor() { $('edSheet').classList.add('hide'); document.body.style
 function edDraw() {
   const c = ed.c, n = ed.i, s = edSlide(n), sl = (ed.spec && (ed.spec.slides || [ed.spec])[n]) || {};
   $('edStrip').innerHTML = c.slides.map((x, i) => `<button type="button" class="edth${i === n ? ' on' : ''}${ed.slides[i] && edCountOf(i) ? ' has' : ''}" data-edi="${i}" style="background-image:url(${carImgs[c.slug + '/' + i] || ''})">${i + 1}</button>`).join('');
+  $('edCnt').textContent = `${n + 1} / ${c.slides.length}`; $('edPrev').disabled = n <= 0; $('edNext').disabled = n >= c.slides.length - 1; $('edNav').classList.toggle('hide', c.slides.length < 2);
   $('edImg').src = carImgs[c.slug + '/' + n] || '';
   if (!carImgs[c.slug + '/' + n]) { const x = c.slides[n]; rawFile(x.type === 'video' ? x.poster : x.src, 'image/jpeg').then(b => { carImgs[c.slug + '/' + n] = URL.createObjectURL(b); if (ed && ed.i === n) $('edImg').src = carImgs[c.slug + '/' + n] }).catch(() => {}) }
   edBoxes();
@@ -578,6 +579,19 @@ async function loadUsage(force) {
   $('usageList').innerHTML = (u.accounts || []).slice().sort((x, y) => ACCT_ORDER.indexOf(x.label) - ACCT_ORDER.indexOf(y.label)).map(a => `<div class="ua"><div class="h"><span>${esc(ACCT[a.label] || a.label)}</span>${a.ok ? '' : '<span style="color:var(--loss)">couldn\'t read</span>'}</div>${a.ok
     ? bar('5-hour', a.session) + bar('Weekly', a.weekly)
     : `<div class="ub"><span></span><span class="r" style="grid-column:1/4">${a.limited_until ? `At its limit — free again ${inT(a.limited_until)} · ${ist(a.limited_until)}` : 'Check the token in GitHub Secrets.'}</span></div>`}</div>`).join('') || '<div class="empty">No Claude token secrets found.</div>';
+  usageAvg();
+}
+// average session cost per kind of backend run, last 20 of each (studio/usage-runs.jsonl, one line per run — editor 2026-11-30)
+const KINDNAME = { premarket: 'Pre-market', postmarket: 'Post-market', midday: 'Midday deep dive', evening: 'Evening deep dive', menu: 'Deep-dive menu', carousel: 'Carousel', poster: 'Poster', reel: 'Reel', revise: 'Fix', top5: 'Top 5', study: 'Study', continue: 'Continued chat run', resume: 'Resume', rate: 'Rate' };
+async function usageAvg() {
+  let el = $('usageAvg');
+  if (!el) { $('usageList').insertAdjacentHTML('afterend', '<div id="usageAvg" class="hint" style="margin:10px 0 0"></div>'); el = $('usageAvg') }
+  let rows = [];
+  try { rows = (await fileText('studio/usage-runs.jsonl')).split('\n').filter(Boolean).map(l => { try { return JSON.parse(l) } catch { return null } }).filter(r => r && r.session_pct != null) }
+  catch { el.innerHTML = ''; return }
+  const by = {}; for (const r of rows) (by[r.kind] = by[r.kind] || []).push(r.session_pct);
+  const out = Object.entries(by).map(([k, v]) => { v = v.slice(-20); return [k, v.reduce((a, b) => a + b, 0) / v.length, v.length] }).sort((a, b) => b[1] - a[1]);
+  el.innerHTML = out.length ? `<b style="color:var(--ink)">Average per run</b> (% of a 5-hour session)<br>${out.map(([k, a, n]) => `${esc(KINDNAME[k] || k)} <b style="color:var(--ink)">${Math.round(a)}%</b> <span>(${n})</span>`).join(' · ')}` : '';
 }
 let usageBusy = false;
 $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … doesn't take a response" — show every step, never sit silent
@@ -1138,7 +1152,7 @@ function drawReels() {
         <div class="tagrow" style="margin-top:2px"><span class="tag">${esc(THEME[r.theme] || r.theme)}</span><span class="tag">${r.captions === 'play' ? 'subtitle play' : 'captions'}</span>${r.section ? `<span class="tag" style="background:var(--blue);color:#fff;box-shadow:none">${esc(r.section)}</span>` : ''}${r.moves ? `<span class="tag">${r.moves} camera</span>` : ''}</div>
         ${r.angle ? `<div class="id" style="margin-top:8px;word-break:normal">${esc(r.angle)}</div>` : ''}
         <div class="meta"><span>${r.duration}s · audit ${st(r.audit)} · critic ${st(r.critic)}</span></div>
-        <div class="meta" style="margin-top:4px"><span>${ago(r.rendered)} · ${r.mb} MB</span><a href="#" data-dl="${esc(r.slug)}">Save ↓</a></div>
+        <div class="meta" style="margin-top:4px"><span>${ago(r.rendered)} · ${r.mb} MB</span><a href="#" data-dl="${esc(r.slug)}">Save ↓</a></div>${costTag(r) ? `<div class="meta" style="margin-top:4px">${costTag(r)}</div>` : ''}
         <div class="acts" style="display:flex;margin-top:8px"><button class="btn ghost small danger" data-pdel="${esc(r.slug)}" style="flex:1">Delete</button></div></div></div>`).join('') || '<div class="card empty">Nothing rendered yet.</div>';
   reels.forEach(wirePic);
   $('reelGrid').querySelectorAll('[data-dl]').forEach(a => a.onclick = async ev => {
@@ -1255,17 +1269,63 @@ async function rawFile(path, type) {               // a repo file as a typed Blo
 }
 // creation time on every post (editor 2026-11-28: "put a creation time against a post in studio") — IST, e.g. "27 Nov, 7:36 pm"
 const whenIST = iso => { try { const d = new Date(iso); return `${d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })}` } catch { return iso } };
+// session cost of a backend run (editor 2026-11-30: "54% of Claude session was consumed to do this") — build_now.py stores it as
+// entry.cost {session_pct, account, accounts, total_pct?, runs?, tokens?, minutes?}; Finance_Repo studio/schedule/README.md § Session cost
+const acctShort = l => (ACCT[l] || 'account ' + l).replace(/^Account /, '');
+const costTag = x => { const c = x && x.cost; if (!c || c.session_pct == null) return '';
+  const who = (c.accounts && c.accounts.length ? c.accounts : [c.account]).filter(Boolean).map(acctShort).join(' + ');
+  const tip = [c.tokens && c.tokens.total ? `${Math.round(c.tokens.total / 1000)}k tokens` : '', c.minutes ? `${Math.round(c.minutes)} min` : '', c.window_reset ? 'window reset mid-run (upper bound)' : ''].filter(Boolean).join(' · ');
+  return `<span class="cost"${tip ? ` title="${esc(tip)}"` : ''}>${Math.round(c.session_pct)}% of a session${who ? ' · ' + esc(who) : ''}${c.runs > 1 && c.total_pct > c.session_pct ? ` (${Math.round(c.total_pct)}% over ${c.runs} runs)` : ''}</span>` };
+// slide navigation (editor 2026-11-30): arrows, "3 / 8", tappable dots and ←/→ on every multi-slide viewer; swipe still works
+const stripAt = sp => Math.max(0, Math.min(sp.children.length - 1, Math.round(sp.scrollLeft / (sp.clientWidth || 1))));
+function stripSync(sp) {
+  const ci = sp.dataset.car, i = stripAt(sp), n = sp.children.length;
+  document.querySelectorAll(`[data-dots="${ci}"] button`).forEach((d, k) => d.classList.toggle('on', k === i));
+  const cnt = document.querySelector(`[data-cnt="${ci}"]`); if (cnt) cnt.textContent = `${i + 1} / ${n}`;
+  const pv = document.querySelector(`[data-snav="${ci}:-1"]`), nx = document.querySelector(`[data-snav="${ci}:1"]`);
+  if (pv) pv.disabled = i <= 0; if (nx) nx.disabled = i >= n - 1;
+}
+function stripGo(sp, i) { i = Math.max(0, Math.min(sp.children.length - 1, i)); sp.scrollTo({ left: i * sp.clientWidth, behavior: 'smooth' }) }
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-snav]'), d = e.target.closest('[data-sgo]'); if (!a && !d) return;
+  const [ci, k] = (a ? a.dataset.snav : d.dataset.sgo).split(':').map(Number), sp = document.querySelector(`.car .strip[data-car="${ci}"]`); if (!sp) return;
+  stripGo(sp, a ? stripAt(sp) + k : k);
+});
+function lbAt() { const s = $('lbStrip'); return Math.max(0, Math.min(s.children.length - 1, Math.round(s.scrollLeft / (s.clientWidth || 1)))) }
+function lbSync() {
+  const s = $('lbStrip'), n = s.children.length, i = lbAt(), multi = n > 1;
+  ['lbPrev', 'lbNext', 'lbCnt'].forEach(id => $(id).classList.toggle('hide', !multi));
+  $('lbCnt').textContent = `${i + 1} / ${n}`; $('lbPrev').disabled = i <= 0; $('lbNext').disabled = i >= n - 1;
+}
+function lbGo(d) { const s = $('lbStrip'); s.scrollTo({ left: Math.max(0, Math.min(s.children.length - 1, lbAt() + d)) * s.clientWidth, behavior: 'smooth' }) }
+$('lbStrip').addEventListener('scroll', lbSync);
+$('lbPrev').onclick = () => lbGo(-1); $('lbNext').onclick = () => lbGo(1);
+new MutationObserver(() => { if (!$('lightbox').classList.contains('hide')) { $('lbStrip').scrollLeft = 0; lbSync() } }).observe($('lightbox'), { attributes: true, attributeFilter: ['class'] });
+function edGo(d) { if (!ed) return; const n = Math.max(0, Math.min(ed.c.slides.length - 1, ed.i + d)); if (n !== ed.i) { ed.i = n; ed.box = null; edDraw() } }
+$('edPrev').onclick = () => edGo(-1); $('edNext').onclick = () => edGo(1);
+document.addEventListener('keydown', e => {
+  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || typingIn()) return;
+  const d = e.key === 'ArrowLeft' ? -1 : 1;
+  if (!$('lightbox').classList.contains('hide')) { e.preventDefault(); return lbGo(d) }
+  if (!$('edSheet').classList.contains('hide')) { e.preventDefault(); return edGo(d) }
+  if (!$('artSheet').classList.contains('hide')) return;
+  const strips = [...document.querySelectorAll('.car .strip')].filter(sp => sp.children.length > 1 && sp.offsetParent);
+  const focus = strips.find(sp => sp === document.activeElement || sp.contains(document.activeElement));
+  const mid = innerHeight / 2, near = focus || strips.find(sp => { const r = sp.getBoundingClientRect(); return r.top < mid && r.bottom > mid }) || strips.find(sp => { const r = sp.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight });
+  if (near) { e.preventDefault(); stripGo(near, stripAt(near) + d) }
+});
 function drawCarousels() {
   $('carWrap').classList.toggle('hide', !cars.length);
   $('carCount').textContent = cars.length || '';
   const st = v => v === 'PASS' ? '<b class="ok">PASS</b>' : `<b class="bad">${esc(v || '—')}</b>`;
   $('carGrid').innerHTML = cars.map((c, ci) => `<div class="ref car">
-      <div class="strip" data-car="${ci}">${c.slides.map((s, i) => `<div class="sl" data-ci="${ci}" data-si="${i}">${s.type === 'video' ? '<span class="vtag">VIDEO</span><button class="play" type="button" aria-label="Play">▶</button>' : ''}</div>`).join('')}</div>
-      <div class="dots" data-dots="${ci}">${c.slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
+      <div class="cw"><div class="strip" data-car="${ci}" tabindex="0" aria-label="Slides of ${esc(c.title || c.slug)}">${c.slides.map((s, i) => `<div class="sl" data-ci="${ci}" data-si="${i}">${s.type === 'video' ? '<span class="vtag">VIDEO</span><button class="play" type="button" aria-label="Play">▶</button>' : ''}</div>`).join('')}</div>
+        ${c.slides.length > 1 ? `<span class="scnt" data-cnt="${ci}">1 / ${c.slides.length}</span><button class="snav prev" type="button" data-snav="${ci}:-1" aria-label="Previous slide" disabled>‹</button><button class="snav next" type="button" data-snav="${ci}:1" aria-label="Next slide">›</button>` : ''}</div>
+      <div class="dots" data-dots="${ci}">${c.slides.map((_, i) => `<button type="button" class="${i ? '' : 'on'}" data-sgo="${ci}:${i}" aria-label="Slide ${i + 1}"></button>`).join('')}</div>
       <div class="body"><div class="note" style="font-size:15px">${esc(c.title || c.slug)}</div>
         <div class="tagrow" style="margin-top:2px"><span class="tag">${c.slides.length} slides</span></div>
         <div class="meta"><span>${esc(c.slug)} · audit ${st(c.audit)}</span></div>
-        <div class="meta"><span>${c.created ? `Created ${esc(whenIST(c.created))}` : ''}${c.rendered && c.rendered !== c.created ? `${c.created ? ' · ' : ''}updated ${esc(whenIST(c.rendered))}` : ''}${c.postDate ? ` · posts ${esc(fmtDate(c.postDate))}` : ''}</span></div>
+        <div class="meta"><span>${c.created ? `Created ${esc(whenIST(c.created))}` : ''}${c.rendered && c.rendered !== c.created ? `${c.created ? ' · ' : ''}updated ${esc(whenIST(c.rendered))}` : ''}${c.postDate ? ` · posts ${esc(fmtDate(c.postDate))}` : ''}</span></div>${costTag(c) ? `<div class="meta" style="margin-top:4px">${costTag(c)}</div>` : ''}
         <div class="acts"><button class="btn ghost small danger" data-pdel="${esc(c.slug)}" style="flex:none">Delete</button><button class="btn primary small" data-share="${ci}">${c.slides.length > 3 ? 'Save for Instagram' : ready[cars[ci].slug + cars[ci].rendered] ? `Open share sheet · ${cars[ci].slides.length} ready` : 'Post to Instagram'}</button>${c.caption ? `<button class="btn ghost small" data-cap="${ci}">Copy caption</button>` : ''}</div>
         <div class="acts${c.slides.length > 3 ? ' hide' : ''}"><button class="btn ghost small" data-save="${ci}" style="flex:1">Save to phone (1080×1350)</button></div>
         <div class="acts"><button class="btn ghost small" data-edit="${ci}">Edit…</button><button class="btn ghost small" data-rate="published" data-ci="${ci}">Published</button><button class="btn ghost small" data-rate="not-published" data-ci="${ci}">Not posted</button></div>
@@ -1284,10 +1344,7 @@ function drawCarousels() {
       } catch (e) { btn.textContent = '▶'; btn.disabled = false; msg('carMsg' + ci, 'err', esc(e.message)) }
     };
   }));
-  document.querySelectorAll('.car .strip').forEach(sp => sp.onscroll = () => {
-    const i = Math.round(sp.scrollLeft / sp.clientWidth);
-    document.querySelectorAll(`[data-dots="${sp.dataset.car}"] i`).forEach((d, k) => d.classList.toggle('on', k === i));
-  });
+  document.querySelectorAll('.car .strip').forEach(sp => sp.onscroll = () => stripSync(sp));
   document.querySelectorAll('[data-cap]').forEach(b => b.onclick = async () => {
     const c = cars[+b.dataset.cap];
     try { await navigator.clipboard.writeText(c.caption); msg('carMsg' + b.dataset.cap, 'ok', 'Caption copied.') }
@@ -1514,7 +1571,7 @@ async function loadPlan() {
       runCfg[id] = run; lastRunOf[id] = lr;                  // the hint is rebuilt whole: "+=" used to repeat "last run" on every refresh
       if (!runBusy[id] && (tapAt[id] || 0) < t0) setRunUI(id, run.enabled !== false, run); else drawRunHint(id);
     }
-    loadDeepDives(paths, rec).catch(e => msg('ddMidMsg', 'err', esc(e.message)));
+    loadDeepDives(paths, rec, t0).catch(e => msg('ddMidMsg', 'err', esc(e.message)));
     loadCalendar(paths, rec).catch(e => { $('calHol').innerHTML = `<div class="empty">${esc(e.message)}</div>` });
     // artwork: shelf (newest 40) + uploads the Action hasn't filed yet
     const artJson = paths.filter(p => /^studio\/artwork\/[^/]+\/art\.json$/.test(p) && !p.startsWith('studio/artwork/queue/')).sort().reverse().slice(0, 40);
@@ -1550,17 +1607,28 @@ function setRunUI(id, on, run) {
   drawRunHint(id);
   $(R.btn).textContent = on ? 'Turn off' : 'Turn on'; $(R.btn).disabled = !!runBusy[id];
 }
+// Every switch writes the same file (recurring.json): one write at a time, each re-reading the file at the live head,
+// so two quick taps (midday + evening, or any of the four) can never overwrite each other or lose to a 409/422 race.
+let recQ = Promise.resolve();
+function writeRecurring(message, mutate) {
+  const job = recQ.then(async () => {
+    const { repo } = cfg(); let out = null;
+    await commitFiles([], message, null, async head => {
+      const r = await api(`/repos/${repo}/contents/studio/schedule/recurring.json?ref=${head}`);
+      const j = JSON.parse(utf8b64(r.content)); mutate(j); out = j;
+      return [{ path: 'studio/schedule/recurring.json', b64: b64utf8(JSON.stringify(j, null, 2) + '\n') }];
+    });
+    return out;
+  });
+  recQ = job.catch(() => {}); return job;
+}
 async function toggleRun(id) {
   if (runBusy[id] || !(id in runOn)) return;
   const R = RUNS[id], turnOn = !runOn[id], was = runOn[id];
   runBusy[id] = true; tapAt[id] = Date.now(); setRunUI(id, turnOn); $(R.btn).disabled = true; clearMsg(R.msg);
   try {
-    const { repo } = cfg();
-    await commitFiles([], `rm-inbox: ${id} post ${turnOn ? 'on' : 'off'}`, null, async head => {
-      const r = await api(`/repos/${repo}/contents/studio/schedule/recurring.json?ref=${head}`);
-      const j = JSON.parse(utf8b64(r.content)); (j.runs || []).forEach(x => { if (x.id === id) x.enabled = turnOn });
-      return [{ path: 'studio/schedule/recurring.json', b64: b64utf8(JSON.stringify(j, null, 2) + '\n') }];
-    });
+    const j = await writeRecurring(`rm-inbox: ${id} post ${turnOn ? 'on' : 'off'}`, j => (j.runs || []).forEach(x => { if (x.id === id) x.enabled = turnOn }));
+    const run = (j.runs || []).find(x => x.id === id); tapAt[id] = Date.now(); setRunUI(id, !!run && run.enabled !== false, run);
     msg(R.msg, 'ok', turnOn ? `On — every market day at ${clock(runAt(id))} IST.` : `Off — no ${R.name.toLowerCase()} post until you turn it on again.`);
   } catch (e) { setRunUI(id, was); msg(R.msg, 'err', esc(e.message)) }
   runBusy[id] = false; $(R.btn).disabled = false;
@@ -1640,8 +1708,8 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-runb
 const DD = { midday: { el: 'ddMid', name: 'Midday', menu: '11:30 am', build: '12:30 pm', runs: ['midday-menu', 'midday'] },
   evening: { el: 'ddEve', name: 'Evening', menu: '6:30 pm', build: '7:30 pm', runs: ['evening-menu', 'evening'] } };
 const LENS = { stock: 'Stock', company: 'Company', sector: 'Sector', macro: 'Macro' };
-let ddMenu = {}, ddBusy = {};
-async function loadDeepDives(paths, rec) {
+let ddMenu = {}, ddBusy = {}, ddTap = {}, ddRuns = {};
+async function loadDeepDives(paths, rec, tRead = Date.now()) {
   for (const [ed, D] of Object.entries(DD)) {
     const runs = (rec && rec.runs || []).filter(r => D.runs.includes(r.id));
     const on = runs.length && runs.every(r => r.enabled !== false);
@@ -1649,8 +1717,9 @@ async function loadDeepDives(paths, rec) {
     const mr = runs.find(r => r.kind === 'menu'), br = runs.find(r => r.kind !== 'menu');
     if (mr) D.menu = ampm(mr.at); if (br) D.build = ampm(br.at);
     D.days = runs.length && runs.every(r => (r.days || '').split(',').length === 7) ? 'Every day' : 'Mon–Fri';
-    $(D.el + 'Hint').innerHTML = runs.length ? `<span class="pill ${on ? 'on' : 'off'}">${on ? 'ON' : 'OFF'}</span> ${D.days} · menu ${D.menu} · builds ${D.build} IST` : 'Not set up yet.';
-    const tg = $(D.el + 'Toggle'); tg.textContent = on ? 'Turn off' : 'Turn on'; tg.disabled = !runs.length || !!ddBusy[ed]; tg.dataset.on = on ? '1' : '';
+    ddRuns[ed] = runs;                                           // a read that began before a tap never overwrites it
+    if (!ddBusy[ed] && (ddTap[ed] || 0) < tRead) ddOn[ed] = !!on;
+    drawDDSwitch(ed, runs);
     const p = `news/deepdive/${istDay()}/${ed}.json`;
     if (ddBusy[ed]) continue;
     ddMenu[ed] = paths.includes(p) ? await jsonAt(p) : null;
@@ -1717,22 +1786,24 @@ async function ddSuggest(ed, btn) {
   btn.disabled = false; btn.textContent = t0;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-ddsuggest]'); if (b) ddSuggest(b.dataset.ddsuggest, b) });
+const ddOn = {};                                   // edition → both its runs enabled, as last read or written
+function drawDDSwitch(ed, runs) {
+  const D = DD[ed], tg = $(D.el + 'Toggle'), on = !!ddOn[ed];
+  $(D.el + 'Hint').innerHTML = runs && runs.length ? `<span class="pill ${on ? 'on' : 'off'}">${on ? 'ON' : 'OFF'}</span> ${D.days || 'Mon–Fri'} · menu ${D.menu} · builds ${D.build} IST` : 'Not set up yet.';
+  tg.textContent = on ? 'Turn off' : 'Turn on'; tg.dataset.on = on ? '1' : ''; tg.disabled = !(runs && runs.length) || !!ddBusy[ed];
+}
 async function ddToggle(ed) {
-  if (ddBusy[ed]) return;
-  const D = DD[ed], tg = $(D.el + 'Toggle'), turnOn = !tg.dataset.on;
-  ddBusy[ed] = true; tg.disabled = true;
+  if (ddBusy[ed] || !(ddRuns[ed] || []).length) return;
+  const D = DD[ed], tg = $(D.el + 'Toggle'), turnOn = !ddOn[ed], was = ddOn[ed];
+  ddBusy[ed] = true; ddTap[ed] = Date.now(); ddOn[ed] = turnOn; clearMsg(D.el + 'Msg'); tg.disabled = true;
+  drawDDSwitch(ed, ddRuns[ed]);
   try {
-    const { repo } = cfg();
-    await commitFiles([], `rm-inbox: ${ed} deep dive ${turnOn ? 'on' : 'off'}`, null, async head => {
-      const r = await api(`/repos/${repo}/contents/studio/schedule/recurring.json?ref=${head}`);
-      const j = JSON.parse(utf8b64(r.content)); (j.runs || []).forEach(x => { if (D.runs.includes(x.id)) x.enabled = turnOn });
-      return [{ path: 'studio/schedule/recurring.json', b64: b64utf8(JSON.stringify(j, null, 2) + '\n') }];
-    });
-    tg.dataset.on = turnOn ? '1' : ''; tg.textContent = turnOn ? 'Turn off' : 'Turn on';
-    $(D.el + 'Hint').innerHTML = `<span class="pill ${turnOn ? 'on' : 'off'}">${turnOn ? 'ON' : 'OFF'}</span> ${D.days || 'Mon–Fri'} · menu ${D.menu} · builds ${D.build} IST`;
+    const j = await writeRecurring(`rm-inbox: ${ed} deep dive ${turnOn ? 'on' : 'off'}`, j => (j.runs || []).forEach(x => { if (D.runs.includes(x.id)) x.enabled = turnOn }));
+    const rs = (j.runs || []).filter(x => D.runs.includes(x.id)); ddRuns[ed] = rs;       // reflect what was really written
+    ddOn[ed] = rs.length > 0 && rs.every(x => x.enabled !== false); ddTap[ed] = Date.now();
     msg(D.el + 'Msg', 'ok', turnOn ? `On — a menu ${D.days === 'Every day' ? 'every day' : 'every market day'} at ${D.menu}.` : `Off — no ${D.name.toLowerCase()} deep dive until you turn it on.`);
-  } catch (e) { msg(D.el + 'Msg', 'err', esc(e.message)) }
-  ddBusy[ed] = false; tg.disabled = false;
+  } catch (e) { ddOn[ed] = was; msg(D.el + 'Msg', 'err', esc(e.message)) }
+  ddBusy[ed] = false; drawDDSwitch(ed, ddRuns[ed]);
 }
 $('ddMidToggle').onclick = () => ddToggle('midday'); $('ddEveToggle').onclick = () => ddToggle('evening');
 document.addEventListener('click', e => {
@@ -2127,7 +2198,7 @@ drawQuick();
 ['sendLinks', 'sendVid'].forEach(id => $(id).addEventListener('click', () => setTimeout(drawQuick, 1500)));
 
 // ---------- share button: Android (installed page in the Share menu) and iPhone (a Shortcut opening ?url=…) ----------
-// The phone opens Rupee Mechanics with ?url= / ?text= / ?title=. We keep the link until a token exists, put it in Links and
+// The phone opens The Rupee Magazine with ?url= / ?text= / ?title=. We keep the link until a token exists, put it in Links and
 // leave one tap ("Send to studio"), so a stray reload never sends twice.
 const SHARE_KEY = 'rm.shared';
 function takeShared() {

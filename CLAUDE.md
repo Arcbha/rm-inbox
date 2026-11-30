@@ -1,4 +1,4 @@
-# RM Inbox — the phone front-end of the Rupee Mechanics studio
+# RM Inbox — the phone front-end of The Rupee Magazine studio
 
 - Static page (GitHub Pages, this public repo): `index.html` + `app.js`, no build step, no secrets. It reads and writes **Arcbha/Finance_Repo** (private) through the GitHub API with the editor's fine-grained token.
 - **The data contract lives in Finance_Repo**, not here: `studio/schedule/README.md` (artwork, schedule, pre-market), `studio/jobs/README.md` (news by link), `scripts/inbox.py` (reference queue). Change a file format there first, then the page here, in the same session (attach both repos).

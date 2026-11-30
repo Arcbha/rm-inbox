@@ -1,7 +1,7 @@
 {
-  "name": "Rupee Mechanics",
-  "short_name": "Rupee Mechanics",
-  "description": "Send references and news to the Rupee Mechanics studio.",
+  "name": "The Rupee Magazine",
+  "short_name": "The Rupee Magazine",
+  "description": "Send references and news to The Rupee Magazine studio.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -6,10 +6,10 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#eef0f5">
-<title>Rupee Mechanics</title>
+<title>The Rupee Magazine</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-title" content="Rupee Mechanics">
+<meta name="apple-mobile-web-app-title" content="The Rupee Magazine">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="icon-192.png" sizes="192x192">
 <style>
@@ -214,9 +214,18 @@ input[type=file]::file-selector-button{font:inherit;font-weight:600;color:var(--
 .car .sl video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 .car .sl .play{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:0;background:rgba(255,255,255,.94);font-size:24px;color:var(--ink);box-shadow:0 10px 24px rgba(0,0,0,.35)}
 .car .sl .vtag{position:absolute;right:10px;top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;background:var(--blue);color:#fff;border-radius:6px;padding:3px 7px}
-.car .dots{display:flex;gap:6px;justify-content:center;padding:10px 0 0}
-.car .dots i{width:7px;height:7px;border-radius:50%;background:#c4cad8}
-.car .dots i.on{background:var(--ink)}
+.car .cw{position:relative}
+.car .dots{display:flex;gap:0;justify-content:center;padding:2px 0 0}
+.car .dots button{border:0;background:none;padding:9px 5px;min-width:22px;min-height:26px;display:flex;align-items:center;justify-content:center}
+.car .dots button::before{content:"";width:7px;height:7px;border-radius:50%;background:#c4cad8}
+.car .dots button.on::before{background:var(--ink)}
+.snav{position:absolute;top:50%;width:40px;height:40px;margin-top:-20px;border-radius:50%;border:0;background:rgba(255,255,255,.94);color:var(--ink);font-size:24px;line-height:1;box-shadow:0 6px 16px rgba(13,18,34,.3);z-index:3;display:flex;align-items:center;justify-content:center;padding:0 0 3px}
+.snav.prev{left:8px}.snav.next{right:8px}.snav:disabled{opacity:.35}
+.scnt{position:absolute;left:10px;top:10px;z-index:3;font-size:11px;font-weight:700;letter-spacing:.06em;background:rgba(13,18,34,.75);color:#fff;border-radius:6px;padding:3px 7px;pointer-events:none}
+.lightbox .snav{position:fixed;z-index:44;top:50%}
+.lightbox .scnt{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);font-size:13px}
+.ednav{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 8px;font-size:14px;font-weight:650}
+.ednav .snav{position:static;margin:0;box-shadow:var(--shadow);width:40px;height:40px}
 .car .acts{display:flex;gap:8px;margin-top:12px}
 .car .acts .btn{flex:1}
 .reels{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -367,7 +376,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 <body>
 <main>
   <header>
-    <h1><svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f78ff"/><stop offset="1" stop-color="#0742b8"/></linearGradient></defs><rect width="100" height="100" rx="24" fill="url(#lg)"/><path transform="translate(50 50) scale(1.08) translate(-50 -52)" d="M33 29H67M33 41H67M46 29C64 29 64 53 46 53H35L63 75" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><div>Rupee <span>Mechanics</span></div></h1>
+    <h1><svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f78ff"/><stop offset="1" stop-color="#0742b8"/></linearGradient></defs><rect width="100" height="100" rx="24" fill="url(#lg)"/><path transform="translate(50 50) scale(1.08) translate(-50 -52)" d="M33 29H67M33 41H67M46 29C64 29 64 53 46 53H35L63 75" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><div>The Rupee <span>Magazine</span></div></h1>
     <div class="who" id="who"></div>
   </header>
   <div class="artprompt hide" id="artPrompt"></div>
@@ -621,7 +630,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       <p class="hint" style="margin:0 4px 12px">Send links or screenshots for the AI agents to learn from — reels, carousels, posters, videos, X posts. Pick which agent learns from each one, or let the AI decide. New ones are studied at the next run (every hour at :45).</p>
       <div class="card">
         <h2>Links</h2>
-        <p class="hint">X, Instagram or YouTube — reels, videos, and carousel or photo posts. One per line. Add a note on what to learn from each. Fastest: use your phone’s <b>Share</b> button → Rupee Mechanics. If Instagram blocks a link, screenshot the slides and use “Or upload files”.</p>
+        <p class="hint">X, Instagram or YouTube — reels, videos, and carousel or photo posts. One per line. Add a note on what to learn from each. Fastest: use your phone’s <b>Share</b> button → The Rupee Magazine. If Instagram blocks a link, screenshot the slides and use “Or upload files”.</p>
         <div class="msg" id="shareMsg"></div>
         <textarea id="links" placeholder="https://x.com/…/status/…&#10;https://www.instagram.com/reel/…"></textarea>
         <div id="linkCards"></div>
@@ -717,6 +726,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
     <div class="sheet hide" id="edSheet"><div class="in">
       <div class="top"><h2 id="edTitle">Edit</h2></div>
       <div class="edstrip" id="edStrip" data-noswipe></div>
+      <div class="ednav" id="edNav" data-noswipe><button class="snav" id="edPrev" type="button" aria-label="Previous slide">‹</button><span id="edCnt"></span><button class="snav" id="edNext" type="button" aria-label="Next slide">›</button></div>
       <div class="edstage" id="edStage" data-noswipe><img id="edImg" alt=""><div id="edMarks"></div></div>
       <p class="hint" style="margin:8px 2px 0">Drag on the slide to mark an area.</p>
       <div class="hide" id="edActs"><input id="edActNote" placeholder="optional: how — e.g. move it to the bottom left" style="margin-top:8px"><div class="picks" id="edActBtns" style="margin-top:8px"></div></div>
@@ -732,7 +742,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       <div class="msg" id="edMsg"></div>
     </div><div class="bot"><button class="btn primary" id="edSend" type="button" disabled>Send changes &amp; rebuild</button><button class="fabx" id="edClose" type="button" aria-label="Close">×</button></div></div>
 
-    <div class="lightbox hide" id="lightbox"><div class="lbstrip" id="lbStrip"></div><button class="lbx" id="lbClose" aria-label="Close">×</button></div>
+    <div class="lightbox hide" id="lightbox"><div class="lbstrip" id="lbStrip"></div><button class="snav prev" id="lbPrev" type="button" aria-label="Previous picture">‹</button><button class="snav next" id="lbNext" type="button" aria-label="Next picture">›</button><span class="scnt" id="lbCnt"></span><button class="lbx" id="lbClose" aria-label="Close">×</button></div>
   </div>
 </main>
 <script>/* always the newest app.js: a cached old script once broke new buttons (editor 2026-11-28: deep-dive "Choose cover art" did nothing) */

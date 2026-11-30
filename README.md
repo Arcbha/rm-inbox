@@ -1,6 +1,6 @@
-# Rupee Mechanics
+# The Rupee Magazine
 
-A static page that feeds the Rupee Mechanics studio. Five tabs in a bottom bar:
+A static page that feeds The Rupee Magazine studio. Five tabs in a bottom bar:
 
 - **Pre & Post** — Market now (Top 5 now, **Earlier briefs** expands the history); the pre-market (7:45 IST) and post-market (5:45 pm IST) posts, each with an on/off switch (instant, one save per tap), **Choose cover art** (a picker over your bookmarks; the card shows only the chosen one) and **Build now**.
 - **Newsroom** — News (link and/or screenshots, Make a, note, cover art reference: upload or a bookmark, Send / Send & build now) · Schedule (+ the scheduled list).
@@ -16,8 +16,8 @@ A static page that feeds the Rupee Mechanics studio. Five tabs in a bottom bar:
 
 ## Share button
 
-- **Android (Chrome):** open the page → menu ⋮ → *Add to Home screen* / *Install*. Rupee Mechanics then appears in every app's Share menu (Instagram → Share → Rupee Mechanics).
-- **iPhone:** iOS doesn't let web pages join the Share menu, so a Shortcut does it once: Shortcuts → **+** → *Receive* **URLs** *from* **Share Sheet** → add **URL Encode** (Shortcut Input) → add **Open URLs** with `https://arcbha.github.io/rm-inbox/?url=` followed by the *URL Encoded Text* variable → name it **Send to Rupee Mechanics**. Instagram → Share → *Share to…* (or ⋯ More) → **Send to Rupee Mechanics**.
+- **Android (Chrome):** open the page → menu ⋮ → *Add to Home screen* / *Install*. The Rupee Magazine then appears in every app's Share menu (Instagram → Share → The Rupee Magazine).
+- **iPhone:** iOS doesn't let web pages join the Share menu, so a Shortcut does it once: Shortcuts → **+** → *Receive* **URLs** *from* **Share Sheet** → add **URL Encode** (Shortcut Input) → add **Open URLs** with `https://arcbha.github.io/rm-inbox/?url=` followed by the *URL Encoded Text* variable → name it **Send to The Rupee Magazine**. Instagram → Share → *Share to…* (or ⋯ More) → **Send to The Rupee Magazine**.
 - Either way the link lands in References → Links with one tap left (**Send to studio**). The page reads `?url=`, `?text=` or `?title=`.
 
 ## Carousels (Studio tab)
