@@ -553,7 +553,7 @@ $('forget').onclick = () => { if (armTap($('forget'), 'Tap again to forget')) { 
 let statusTimer = null;
 const TITLE = { today: 'Pre & Post Market', add: 'Newsroom', saved: 'Artwork', studio: 'Studio', learn: 'Learning center', more: 'More' };
 const OLDTAB = { refs: 'learn', news: 'add', plan: 'today', library: 'more', status: 'more' };
-const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes'], more: ['library', 'mine', 'status', 'rules', 'playbook', 'strategy'] };
+const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes'], more: ['notes', 'library', 'mine', 'status', 'rules', 'playbook', 'strategy'] };
 const subOf = g => { const v = store.get('rm.sub.' + g); return SUBS[g].includes(v) ? v : SUBS[g][0] };
 // ---------- Claude usage left (editor 2026-11-27: "I want to know usage left only … and when it refreshes back") ----------
 // Finance_Repo's usage Action (every 3 h, after every build, and on Refresh) writes usage.json on the `usage` branch:
@@ -614,6 +614,12 @@ function showTab(t) {
   if (t === 'studio') loadReels();
   if (SUBS[t]) showSub(t, subOf(t));
 }
+// Notes: a plain textpad, saved in this browser as you type (no sync, no checklist).
+function loadNotes() {
+  const el = $('notesPad'); if (!el || el.dataset.ready) return;
+  el.dataset.ready = '1'; el.value = store.get('rm.notes');
+  let t; el.addEventListener('input', () => { clearTimeout(t); $('notesSaved').textContent = ''; t = setTimeout(() => { store.set('rm.notes', el.value); $('notesSaved').textContent = 'Saved' }, 400) });
+}
 function showSub(g, s) {
   store.set('rm.sub.' + g, s);
   const pane = document.querySelector(`[data-pane="${g}"]`);
@@ -624,6 +630,7 @@ function showSub(g, s) {
   if (s === 'bookmarks') loadBookmarks();
   if (s === 'pop') loadPop();
   if (s === 'palettes') loadPal();
+  if (s === 'notes') loadNotes();
   if (s === 'library') loadLibrary();
   if (s === 'mine') loadMyRefs();
   if (s === 'rules') loadRules();
