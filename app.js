@@ -628,11 +628,44 @@ function showTab(t) {
   if (t === 'studio') loadReels();
   if (SUBS[t]) showSub(t, subOf(t));
 }
-// Notes: a plain textpad, saved in this browser as you type (no sync, no checklist).
+// Notes: a plain textpad. Typing saves on this device at once; ~15 s after you stop (and when you leave the page) it syncs
+// to Finance_Repo notes/notes.txt, so every device shows the same text (contract: studio/schedule/README.md § Notes).
+const NOTES_PATH = 'notes/notes.txt';
+let notesBusy = false, notesTimer = 0;
+const notesStatus = t => { const el = $('notesSaved'); if (el) el.textContent = t };
+async function notesRemote() {
+  const { repo, branch } = cfg();
+  try { return utf8b64((await api(`/repos/${repo}/contents/${NOTES_PATH}?ref=${encodeURIComponent(branch)}`)).content) }
+  catch (e) { if (e.status === 404) return null; throw e }
+}
+async function syncNotes() {
+  const el = $('notesPad'); if (!el || notesBusy || !cfg().tok) return;
+  notesBusy = true; notesStatus('Syncing…');
+  try {
+    const local = el.value, base = store.get('rm.notes.base'), remote = await notesRemote();
+    let out = local, push = false;
+    if (remote === null) push = !!local.trim();
+    else if (remote === local) out = local;
+    else if (local === base) out = remote;                       // nothing new here: take the other device's text
+    else if (remote === base) push = true;                       // only this device changed
+    else { out = remote + '\n\n— from this device —\n' + local; push = true }   // both changed: keep everything
+    if (push) await commitFiles([], 'rm-inbox: notes', null, async () => [{ path: NOTES_PATH, b64: b64utf8(out) }]);
+    if (el.value !== local) { notesStatus('Saved'); notesBusy = false; return syncNotes() }   // typed meanwhile: go again
+    if (out !== el.value) el.value = out;
+    store.set('rm.notes', out); store.set('rm.notes.base', out); notesStatus('Synced');
+  } catch (e) { notesStatus('Saved here · will sync later') }
+  notesBusy = false;
+}
 function loadNotes() {
-  const el = $('notesPad'); if (!el || el.dataset.ready) return;
-  el.dataset.ready = '1'; el.value = store.get('rm.notes');
-  let t; el.addEventListener('input', () => { clearTimeout(t); $('notesSaved').textContent = ''; t = setTimeout(() => { store.set('rm.notes', el.value); $('notesSaved').textContent = 'Saved' }, 400) });
+  const el = $('notesPad'); if (!el) return;
+  if (!el.dataset.ready) {
+    el.dataset.ready = '1'; el.value = store.get('rm.notes');
+    el.addEventListener('input', () => {
+      store.set('rm.notes', el.value); notesStatus('Saved here'); clearTimeout(notesTimer); notesTimer = setTimeout(syncNotes, 15000);
+    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (el.value !== store.get('rm.notes.base')) syncNotes() } else if (!el.closest('.hide')) syncNotes() });
+  }
+  syncNotes();
 }
 function showSub(g, s) {
   store.set('rm.sub.' + g, s);
