@@ -439,6 +439,12 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 .ctx summary{font-weight:650;font-size:14px;padding:9px 0;cursor:pointer;color:var(--brand)}
 .ctxb{font-size:14px;line-height:1.45;color:var(--ink);padding:0 0 10px}.ctxb .ci{margin:6px 0}
 .ansmsg{font-size:13px;margin-top:6px;color:var(--gain)}.ansmsg.bad{color:var(--loss)}
+.tiers{display:grid;gap:8px;margin-top:10px;font-size:14px;line-height:1.45}.tiers>div{background:var(--bg);border-radius:12px;padding:10px 12px}
+.gt{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}.gt:first-of-type{border-top:0}
+.gt .b{flex:1;min-width:0}.gt .n{font-weight:650;font-size:14px}.gt .e{font-size:13px;color:var(--sub);margin-top:2px}
+.gt .btn{flex:none}.gtag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 6px;margin-left:6px;vertical-align:1px}
+.gtag.floor{background:var(--ink);color:#fff}.gtag.taste{background:#fff;color:var(--sub);box-shadow:0 0 0 1px var(--line)}
+@media (hover:hover) and (pointer:fine){.seg{flex-wrap:wrap;overflow:visible}}
 </style>
 </head>
 <body>
@@ -738,7 +744,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 
     <!-- More: the reference library, what you sent, studio status -->
     <section data-pane="more" class="hide">
-      <div class="seg" data-seg="more" data-noswipe><button data-s="notes">Notes</button><button data-s="library">Library</button><button data-s="mine">Sent to learn</button><button data-s="status">Status</button><button data-s="rules">Rulebook</button><button data-s="playbook">Playbook</button><button data-s="strategy">Carousels</button></div>
+      <div class="seg" data-seg="more" data-noswipe><button data-s="notes">Notes</button><button data-s="library">Library</button><button data-s="mine">Sent to learn</button><button data-s="status">Status</button><button data-s="rules">Rulebook</button><button data-s="playbook">Playbook</button><button data-s="strategy">Carousels</button><button data-s="checks">Quality checks</button></div>
       <div data-sub="notes" class="hide">
       <div class="card"><div class="row" style="justify-content:space-between"><h2>Notes</h2><span class="hint" id="notesSaved" style="margin:0"></span></div>
         <textarea id="notesPad" placeholder="Write your to-dos here…" style="min-height:60vh;margin-top:10px;line-height:1.5" spellcheck="true"></textarea>
@@ -779,6 +785,18 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
         <p class="hint" style="margin:8px 0 0">Every rule and taste verdict the studio has learned from you, in full (studio/PLAYBOOK.md). Tap a section to open it.</p>
         <div class="msg" id="pbMsg"></div></div>
       <div class="card rules" id="pbBody"><div class="empty">Loading…</div></div>
+      </div>
+      <div data-sub="checks" class="hide">
+      <div class="card"><h2>Quality checks</h2>
+        <p class="hint" style="margin:8px 0 0">Every post is checked by the studio before it reaches you. Checks sit in one of three tiers:</p>
+        <div class="tiers">
+          <div><b>Floor — blocks the post.</b> Things that are wrong in every version: facts and sources, readable text, size, brand, colour rules, your artwork's look, a cover that visibly moves. A post can't ship until these pass.</div>
+          <div><b>Taste — a note, never a block.</b> Style habits (rotation, variety, layout…). The studio sees them as notes and either fixes them or writes why the post is better without. This is where agents get room to be creative.</div>
+          <div><b>Ceiling — not a check, a goal.</b> The cover artist sketches 3 covers (Faithful · Push · Wild), aims to beat your artwork in one named way, and you can switch the cover under each post in Studio.</div>
+        </div>
+        <p class="hint" style="margin:10px 0 0">All three are on for every post made from 1 Dec, 15:40 IST. Tap <b>Make taste</b> / <b>Make floor</b> to move a check — it applies to the next post.</p>
+        <div class="msg" id="gtMsg"></div></div>
+      <div id="gtBody"><div class="card"><div class="empty">Loading…</div></div></div>
       </div>
       <div data-sub="strategy" class="hide">
       <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Carousel strategy</h2><p class="hint" id="stStamp" style="margin:0">—</p></div>
