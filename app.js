@@ -1302,11 +1302,20 @@ const rateHtml = (slug, ci) => `<div class="rate" role="group" aria-label="Rate 
   `<button type="button" class="${rated(slug) === v ? 'on' : ''}" data-rv="${v}" data-rci="${ci}"><span class="ic" aria-hidden="true">${ic}</span>${w}</button>`).join('')}</div>
   <div class="rwhy hide" id="rwhy${ci}"><textarea id="rwhyT${ci}" placeholder="Why? (optional) — what worked, or what didn't"></textarea>
   <div class="acts"><button class="btn primary small" type="button" data-rsend="${ci}" style="flex:1">Send</button><button class="btn ghost small" type="button" data-rcancel="${ci}">Cancel</button></div></div>`;
-// Cover options (editor 2026-12-01: "easy ui for me to chose one of the options of cover art"): the poster-artist's 3 concepts
-// (faithful · push · wild, studio/posters/<cover>/concepts) under the post; tap one, then "Use this cover" → build-now revise "Cover option <id>"
-const KIND_LABEL = { faithful: 'Faithful', push: 'Push', wild: 'Wild' };
+// Cover options (editor 2026-12-01: "easy ui for me to chose one of the options of cover art"): the poster-artist's 3 options
+// (same art · new palette · wild — COVER-PLAYBOOK §11 in Finance_Repo; older posts faithful · push · wild, studio/posters/<cover>/concepts)
+// under the post; tap one, then "Use this cover" → build-now revise "Cover option <id>"
+const KIND_LABEL = { 'same-art': 'Same art', 'new-palette': 'New palette', wild: 'Wild', faithful: 'Faithful', push: 'Push' };
 const coverOptsHtml = (c, ci) => { const o = c.coverOptions; if (!o || !o.options || o.options.length < 2) return '';
   const cur = o.editor_pick || o.chosen;
+  // 3 options × the first 3 slides as stills (editor 2026-12-01: "3 options with 3 slides … the options are only images and then
+  // once I choose the cover gets into videos"): one row per option — cover · slide 2 · slide 3
+  const strips = o.options.some(x => (x.slides || []).length);
+  if (strips) return `<div class="copts"><h4>Cover options · first 3 slides</h4><div class="row strips">${o.options.map(x => `<button type="button" class="copt${x.id === cur ? ' sel' : ''}" data-copt="${ci}:${esc(x.id)}">
+    <span class="k">${esc(x.id.toUpperCase())} · ${esc(KIND_LABEL[x.kind] || x.kind || x.id)}${x.id === o.chosen ? ` <span class="pk">Studio's pick</span>` : ''}</span>
+    <div class="strip">${[x.src, ...(x.slides || [])].map(s => `<div class="im" data-cimg="${esc(s)}"></div>`).join('')}</div></button>`).join('')}</div>
+    <div class="idea" id="coIdea${ci}">${esc((o.options.find(x => x.id === cur) || {}).title || '')}${o.why && cur === o.chosen ? ' — ' + esc(o.why) : ''}</div>
+    <div class="acts hide" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this option</button></div></div>`;
   return `<div class="copts"><h4>Cover options</h4><div class="row">${o.options.map(x => `<button type="button" class="copt${x.id === cur ? ' sel' : ''}" data-copt="${ci}:${esc(x.id)}">
     <div class="im" data-cimg="${esc(x.src)}"></div><span class="k">${esc(KIND_LABEL[x.kind] || x.kind || x.id)}</span><span class="pk">${x.id === o.chosen ? "Studio's pick" : '&nbsp;'}</span></button>`).join('')}</div>
     <div class="idea" id="coIdea${ci}">${esc((o.options.find(x => x.id === cur) || {}).title || '')}${o.why && cur === o.chosen ? ' — ' + esc(o.why) : ''}</div>
@@ -1330,11 +1339,11 @@ document.addEventListener('click', async e => {
   if (co) { const [ci, id] = co.dataset.copt.split(':'), o = cars[ci].coverOptions, x = o.options.find(y => y.id === id);
     coSel['c' + ci] = id; document.querySelectorAll(`[data-copt^="${ci}:"]`).forEach(b => b.classList.toggle('sel', b === co));
     $('coIdea' + ci).textContent = [x.title, x.idea, x.beats ? 'Beyond the reference: ' + x.beats : ''].filter(Boolean).join(' — ');
-    $('coUse' + ci).classList.toggle('hide', id === (o.editor_pick || o.chosen)); return }
+    $('coUse' + ci).classList.toggle('hide', id === o.editor_pick || (!o.editor_pick && id === o.chosen && !(x.slides || []).length)); return }
   if (cu) { const ci = +cu.dataset.cuse, c = cars[ci], id = coSel['c' + ci]; if (!id) return;
     cu.disabled = true;
     try { await commitFiles([buildFile(c.slug, 'revise', `Cover option ${id}`)], `rm-inbox: cover option ${id} for ${c.slug}`);
-      $('coUse' + ci).classList.add('hide'); msg('carMsg' + ci, 'ok', 'Sent — the studio finishes that cover and re-renders the post (follow it in the bar at the top).'); pollLive(2500);
+      $('coUse' + ci).classList.add('hide'); msg('carMsg' + ci, 'ok', 'Sent — the studio finishes that option (the cover becomes its video) and builds the rest of the post (follow it in the bar at the top).'); pollLive(2500);
     } catch (err) { msg('carMsg' + ci, 'err', esc(err.message)) }
     cu.disabled = false }
 });
@@ -1439,7 +1448,7 @@ document.addEventListener('keydown', e => {
 function drawCarousels() {
   $('carWrap').classList.toggle('hide', !cars.length);
   $('carCount').textContent = cars.length || '';
-  const st = v => v === 'PASS' ? '<b class="ok">PASS</b>' : `<b class="bad">${esc(v || '—')}</b>`;
+  const st = v => v === 'PASS' ? '<b class="ok">PASS</b>' : v === 'CHOOSE' ? '<b>choose a cover option below</b>' : `<b class="bad">${esc(v || '—')}</b>`;
   $('carGrid').innerHTML = cars.map((c, ci) => `<div class="ref car">
       <div class="cw"><div class="strip" data-car="${ci}" tabindex="0" aria-label="Slides of ${esc(c.title || c.slug)}">${c.slides.map((s, i) => `<div class="sl" data-ci="${ci}" data-si="${i}">${s.type === 'video' ? '<span class="vtag">VIDEO</span><button class="play" type="button" aria-label="Play">▶</button>' : ''}</div>`).join('')}</div>
         ${c.slides.length > 1 ? `<span class="scnt" data-cnt="${ci}">1 / ${c.slides.length}</span><button class="snav prev" type="button" data-snav="${ci}:-1" aria-label="Previous slide" disabled>‹</button><button class="snav next" type="button" data-snav="${ci}:1" aria-label="Next slide">›</button>` : ''}</div>
