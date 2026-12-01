@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-11-30a';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-01a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -787,7 +787,7 @@ async function loadMyRefs() {
     $('myRefsCount').textContent = rows.length;
     if (head) msg('myRefsMsg', /^PASS/.test(head) ? 'ok' : 'err', /^PASS/.test(head) ? `Library: every reference learned (${esc(head.split('·')[2] || '').trim()})` : `Library: ${esc(head.replace(/^FAIL · reference audit · /, ''))} — run /study in Claude Code to finish learning them.`);
     box.innerHTML = rows.map(r => `<div class="item myref"${r.href ? ` data-href="${esc(r.href)}"` : ''}><span class="dot ${r.state[0]}"></span><div style="min-width:0;flex:1">
-        <div class="t" style="font-size:14px">${esc(r.id || r.title)}${r.kind && r.kind !== 'reel' ? ` <span class="tag">${esc(r.kind)}</span>` : ''}${r.learn && r.learn !== 'auto' ? ` <span class="tag" style="background:var(--blue);color:#fff;box-shadow:none">${esc(LEARN_NAME[r.learn] || r.learn)}</span>` : ''}</div>
+        <div class="t" style="font-size:14px">${esc(r.id || r.title)}${r.kind && r.kind !== 'reel' ? ` <span class="tag">${esc(r.kind)}</span>` : ''}${r.learn && r.learn !== 'auto' ? ` <span class="tag" style="background:var(--brand);color:#fff;box-shadow:none">${esc(LEARN_NAME[r.learn] || r.learn)}</span>` : ''}</div>
         <div class="s">${esc(r.state[1])}${r.id && r.title !== r.id ? ' · “' + esc(r.title.slice(0, 60)) + '”' : ''}</div>
         ${r.id ? `<div class="reroute" style="margin-top:6px"><span class="s">Who learns:</span> ${learnSelect(r.learn, `data-rid="${esc(r.id)}" style="width:auto;max-width:100%;padding:4px 8px;font-size:13px;margin-top:4px"`)}</div>` : ''}</div>${r.href ? '<span class="go2">Open ↗</span>' : ''}</div>`).join('') || '<div class="empty">Nothing sent yet.</div>';
     box.querySelectorAll('.myref[data-href]').forEach(el => el.onclick = e => { if (e.target.closest('.reroute')) return; window.open(el.dataset.href, '_blank', 'noopener') });
@@ -1182,7 +1182,7 @@ function drawReels() {
   $('reelGrid').innerHTML = reels.map(r => `<div class="ref reel">
       ${picHtml(r)}
       <div class="body"><div class="note" style="font-size:14px">${esc(r.slug)}</div>
-        <div class="tagrow" style="margin-top:2px"><span class="tag">${esc(THEME[r.theme] || r.theme)}</span><span class="tag">${r.captions === 'play' ? 'subtitle play' : 'captions'}</span>${r.section ? `<span class="tag" style="background:var(--blue);color:#fff;box-shadow:none">${esc(r.section)}</span>` : ''}${r.moves ? `<span class="tag">${r.moves} camera</span>` : ''}</div>
+        <div class="tagrow" style="margin-top:2px"><span class="tag">${esc(THEME[r.theme] || r.theme)}</span><span class="tag">${r.captions === 'play' ? 'subtitle play' : 'captions'}</span>${r.section ? `<span class="tag" style="background:var(--brand);color:#fff;box-shadow:none">${esc(r.section)}</span>` : ''}${r.moves ? `<span class="tag">${r.moves} camera</span>` : ''}</div>
         ${r.angle ? `<div class="id" style="margin-top:8px;word-break:normal">${esc(r.angle)}</div>` : ''}
         <div class="meta"><span>${r.duration}s · audit ${st(r.audit)} · critic ${st(r.critic)}</span></div>
         <div class="meta" style="margin-top:4px"><span>${ago(r.rendered)} · ${r.mb} MB</span><a href="#" data-dl="${esc(r.slug)}">Save ↓</a></div>${costTag(r) ? `<div class="meta" style="margin-top:4px">${costTag(r)}</div>` : ''}
@@ -1533,7 +1533,7 @@ function drawLibrary() {
     const gold = c.id === 'golden-reel-v3', src = gold ? 'gold' : (c.id.split('-')[0] || 'web');
     const link = c.src && /^https?:/.test(c.src) ? `<a href="${esc(c.src)}" target="_blank" rel="noopener">Open original ↗</a>` : '<span>uploaded file</span>';
     const kind = c.kind || 'reel', post = kind !== 'reel';
-    const kindTag = kind === 'carousel' ? `<span class="src" style="left:auto;right:58px;background:var(--blue)">CAROUSEL · ${c.slides}</span>` : kind === 'image' ? '<span class="src" style="left:auto;right:58px;background:var(--blue)">IMAGE</span>' : '';
+    const kindTag = kind === 'carousel' ? `<span class="src" style="left:auto;right:58px;background:var(--brand)">CAROUSEL · ${c.slides}</span>` : kind === 'image' ? '<span class="src" style="left:auto;right:58px;background:var(--brand)">IMAGE</span>' : '';
     const stats = post && c.motion == null ? `${c.slides} slide${c.slides === 1 ? '' : 's'} · ${c.images || 0} img · ${c.videos || 0} vid`
       : `${post ? `${c.slides} slides · ` : ''}pan ${c.pan ?? '–'}% · motion ${c.motion ?? '–'} · cuts ${c.cuts ?? '–'}`;
     const href = c.src && /^https?:/.test(c.src) ? c.src : '';
@@ -1541,7 +1541,7 @@ function drawLibrary() {
         ${gold ? '<span class="gold">HOUSE REFERENCE</span>' : `<span class="src">${esc(SRCNAME[src] || src.toUpperCase())}</span>${kindTag}<button class="del" data-del="${esc(c.id)}" aria-label="Delete">🗑</button>`}</div>
       <div class="body"><div class="id">${fmtDay(c) ? `<b>${fmtDay(c)}</b> · ` : ''}${esc(c.id)} · ${post ? kind + ' · ' : ''}${c.dur ? c.dur + 's' : ''} ${esc(c.aspect || '')}</div>
         <div class="note">${esc(c.note || (gold ? 'The golden reel' : 'No note'))}</div>
-        <div class="tagrow" style="margin-top:4px">${c.learn_for && c.learn_for !== 'auto' ? `<span class="tag" style="background:var(--blue);color:#fff;box-shadow:none">learns: ${esc(LEARN_NAME[c.learn_for] || c.learn_for)}</span>` : ''}${tagsOf(c).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+        <div class="tagrow" style="margin-top:4px">${c.learn_for && c.learn_for !== 'auto' ? `<span class="tag" style="background:var(--brand);color:#fff;box-shadow:none">learns: ${esc(LEARN_NAME[c.learn_for] || c.learn_for)}</span>` : ''}${tagsOf(c).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
         ${(c.techniques || []).length ? `<ul class="tech">${c.techniques.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : `<div class="id" style="margin-top:6px">${c.studied ? '' : 'Techniques pending — run /study'}</div>`}
         <div class="meta"><span>${stats}</span>${link}</div></div></div>`;
   }).join('') || '<div class="card empty">Nothing matches.</div>';
@@ -2580,3 +2580,169 @@ async function deletePal(btn, id) {       // removes the upload folder; the engi
     palUps = palUps.filter(u => u.id !== id); palLib = palLib.filter(p => p.upload !== id); drawPal();
   } catch (e) { btn.disabled = false; msg('palListMsg', 'err', esc(e.message)) }
 }
+
+// ---------- Chat with Claude (editor 2026-12-01) ----------
+// "I want chat box with claude inside the app … send the chat to the 2 accounts basis smart selection … ask it to edit a post in
+// Studio, change the app, save a pop-culture reference … if it is difficult use a better model."
+// The page is static, so a message is a file: studio/chat/<thread>/m-<id>.json (+ pictures next to it). Finance_Repo's chat Action
+// answers it (engine/chat.py: the account chosen by engine/accounts.py rank(), the model by difficulty) and writes the reply into
+// the same file and thread.json, which this reads. The page only ever creates message files. Contract: Finance_Repo studio/chat/README.md.
+const CHAT = 'studio/chat';
+const CHAT_MODE_HINT = { auto: 'Claude picks the model by how hard the ask is', fast: 'Fast: never above Sonnet', deep: 'Deep: starts on Opus' };
+const chat = { thread: '', server: [], local: [], timer: 0, tick: 0, shots: [], past: false, sending: false, unseen: 0 };
+const chatMode = () => { const v = store.get('rm.chatMode'); return ['auto', 'fast', 'deep'].includes(v) ? v : 'auto' };
+const newThread = () => 't-' + istStamp();
+const msgId = () => `m-${istStamp()}-${Math.floor(Math.random() * 4096).toString(16).padStart(3, '0')}`;
+const threadLabel = id => { const m = /^t-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/.exec(id); return m ? `${+m[3]} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2] - 1]}, ${m[4]}:${m[5]}` : id };
+
+async function chatRead() {           // thread.json at the branch's newest commit (a branch-name read can lag by a minute)
+  const { repo, branch } = cfg();
+  try {
+    const ref = await api(`/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}?t=${Date.now()}`);
+    const j = await api(`/repos/${repo}/contents/${CHAT}/${chat.thread}/thread.json?ref=${ref.object.sha}`);
+    return JSON.parse(utf8b64(j.content)).messages || [];
+  } catch (e) { if (e.status === 404) return []; throw e }
+}
+const chatMsgs = () => {
+  const have = new Set(chat.server.map(m => m.id)), mine = Object.fromEntries(chat.local.map(l => [l.id, l]));
+  return [...chat.server.map(m => mine[m.id] && mine[m.id].previews ? { ...m, previews: mine[m.id].previews } : m), ...chat.local.filter(l => !have.has(l.id))].sort((a, b) => a.id < b.id ? -1 : 1);
+};
+const chatBusy = () => chatMsgs().some(m => (m.status === 'pending' || m.status === 'running' || m.status === 'sending') && Date.now() - Date.parse(m.added || 0) < 45 * 60000);   // older than 45 min = never answered: stop polling
+
+async function chatRefresh() {
+  clearTimeout(chat.timer);
+  try { chat.server = await chatRead() } catch (e) { if (e.status === 401) return }
+  const was = chat.busyWas, closed = $('chatSheet').classList.contains('hide'); chat.busyWas = chatBusy();
+  if (was && !chat.busyWas && closed) chat.unseen++;            // a reply arrived while the chat was closed → badge on the button
+  chatDraw();
+  if (chat.busyWas) chat.timer = setTimeout(chatRefresh, closed ? 20000 : 6000);
+}
+function chatFabState() { const f = $('chatFab'), b = $('chatBadge'); f.classList.toggle('has', chat.unseen > 0 || chatBusy()); b.textContent = chat.unseen > 0 ? String(chat.unseen) : '…' }
+
+const CHAT_START = [
+  ['Edit a post in Studio', 'e.g. “On the latest pre-market post, change slide 3’s headline to …”', 'On the latest post, change '],
+  ['Save a pop-culture reference', 'a show, a trend, a viral moment — add pictures with the camera button', 'Save this pop-culture reference: '],
+  ['Change something in the app', 'a button, a tab, how something looks or works', 'In the app, '],
+];
+function chatActHtml(a) {
+  const go = (label, tab, sub) => `<button type="button" data-go="${tab}${sub ? ':' + sub : ''}">${label}</button>`;
+  if (a.kind === 'revise') return `<div class="act"><span>Fix queued for <b>${esc(a.slug)}</b> — it rebuilds in the studio</span>${go('Studio', 'studio')}</div>`;
+  if (a.kind === 'pop') return `<div class="act"><span>Saved to Pop culture: <b>${esc(a.name || a.id)}</b></span>${go('Open', 'saved', 'pop')}</div>`;
+  if (a.kind === 'app') return a.ok === false ? `<div class="act bad"><span>App change not live: ${esc(a.note || 'it failed its check')}</span></div>` : `<div class="act"><span>App updated — ${esc(a.note || 'close and reopen the app to see it')}</span></div>`;
+  if (a.kind === 'app-queued') return `<div class="act"><span>App change queued — it needs the chat’s app access (one-time setup) or a studio chat session</span></div>`;
+  if (['carousel', 'poster', 'reel'].includes(a.kind)) return `<div class="act"><span>Build queued: <b>${esc(a.slug)}</b></span>${go('Studio', 'studio')}</div>`;
+  if (a.kind === 'studio') return `<div class="act"><span>Studio file updated</span></div>`;
+  return '';
+}
+function chatMeta(m) {
+  const bits = [];
+  if (m.account) bits.push(ACCT[m.account] || m.account);
+  if (m.model_word) bits.push(m.model_word);
+  let t = bits.join(' · ');
+  const why = [];
+  if (m.route_why) why.push(m.route_why);
+  if (m.why) why.push('account: ' + m.why);
+  if ((m.escalated || []).length) why.push('moved up: ' + m.escalated.map(e => e.why).join('; '));
+  return t ? `${esc(t)}${why.length ? `<br>${esc(why.join(' · '))}` : ''}` : '';
+}
+function chatDraw() {
+  const list = $('chatList'), ms = chatMsgs();
+  const near = list.scrollHeight - list.scrollTop - list.clientHeight < 140;
+  if (!ms.length) {
+    list.innerHTML = `<div class="cempty"><b style="color:var(--ink)">Ask Claude anything about the studio.</b><br>It can edit a post in Studio, save a pop-culture idea, or change this app — and it uses whichever of the two Claude accounts has usage to spare.<div class="cq">${CHAT_START.map((q, i) => `<button type="button" data-q="${i}">${esc(q[0])}<small>${esc(q[1])}</small></button>`).join('')}</div></div>`;
+    chatFabState(); return;
+  }
+  list.innerHTML = ms.map(m => {
+    const me = `<div class="b me">${m.images && m.images.length ? `<div class="imgs">${m.images.map((n, i) => `<img data-p="${CHAT}/${esc(m.thread || chat.thread)}/${esc(n)}" ${m.previews && m.previews[i] ? `src="${m.previews[i]}"` : ''} alt="">`).join('')}</div>` : ''}${esc(m.text)}</div>`;
+    let ai;
+    if (m.status === 'pending' || m.status === 'running' || m.status === 'sending') {
+      const secs = m.started ? Math.max(0, Math.round((Date.now() - Date.parse(m.started)) / 1000)) : 0;
+      ai = `<div class="b ai"><div class="wait"><i></i><i></i><i></i><span data-since="${esc(m.started || '')}">${m.status === 'sending' ? 'Sending…' : m.status === 'running' ? `Claude is working… ${secs}s` : 'Queued — GitHub starts it in about a minute'}</span></div></div>`;
+    } else {
+      const paras = String(m.reply || '').split(/\n{2,}/).map(p => `<p>${mdInline(p).replace(/\n/g, '<br>')}</p>`).join('');
+      const retry = m.status === 'failed' || m.status === 'limited' ? `<div class="acts"><button class="retry" type="button" data-retry="${esc(m.id)}">Retry${m.retry_at ? ` (accounts free again ${esc(ist(m.retry_at))})` : ''}</button></div>` : '';
+      ai = `<div class="b ai">${paras}${(m.actions || []).length ? `<div class="acts">${m.actions.map(chatActHtml).join('')}</div>` : ''}${retry}</div>${chatMeta(m) ? `<div class="meta">${chatMeta(m)}</div>` : ''}`;
+    }
+    return me + ai;
+  }).join('');
+  list.querySelectorAll('img[data-p]:not([src])').forEach(async im => { const u = await rawBlobUrl(im.dataset.p, 'image/jpeg'); if (u) im.src = u });
+  if (near || chat.stick) { list.scrollTop = list.scrollHeight; chat.stick = false }
+  chatFabState();
+}
+function chatThumbs() {
+  $('chatThumbs').innerHTML = chat.shots.map((s, i) => `<div class="t" style="background-image:url(${s.url})"><button type="button" data-rm="${i}" aria-label="Remove">×</button></div>`).join('');
+  chatValidate();
+}
+function chatValidate() { $('chatSend').disabled = chat.sending || !($('chatText').value.trim() || chat.shots.length) }
+function chatGrow() { const t = $('chatText'); t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight) + 'px' }
+
+async function chatSend(text, names = [], retryOf = '') {
+  text = text.trim(); if (!text && !names.length && !chat.shots.length) return;
+  if (!text) text = 'Please look at the attached picture' + (chat.shots.length > 1 ? 's' : '') + '.';
+  const id = msgId(), files = [], shots = chat.shots.splice(0), imgs = [...names];
+  for (let i = 0; i < shots.length; i++) { const n = `${id}.${i + 1}.jpg`; imgs.push(n); files.push({ path: `${CHAT}/${chat.thread}/${n}`, b64: await blobB64(shots[i].blob) }) }
+  const m = { id, thread: chat.thread, text, images: imgs, mode: chatMode(), added: new Date().toISOString(), status: 'pending', by: 'rm-inbox', ...(retryOf ? { retry_of: retryOf } : {}) };
+  files.push({ path: `${CHAT}/${chat.thread}/${id}.json`, b64: b64utf8(JSON.stringify(m, null, 2) + '\n') });
+  chat.local.push({ ...m, status: 'sending', previews: shots.map(s => s.url) });
+  chat.stick = true; chat.sending = true; chatThumbs(); chatDraw();
+  try {
+    await commitFiles(files, `chat: ${id}`);
+    chat.local = chat.local.map(l => l.id === id ? { ...l, status: 'pending' } : l);
+    chat.sending = false; chatDraw(); chat.timer = setTimeout(chatRefresh, 9000);
+  } catch (e) {
+    chat.sending = false; chat.local = chat.local.filter(l => l.id !== id);
+    chat.shots.push(...shots); chatThumbs(); chatDraw();
+    $('chatText').value = text; chatValidate();
+    alert(e.status === 403 || e.status === 404 ? 'Your GitHub token needs “Contents: Read and write” on Finance_Repo to send chat messages.' : (e.message || 'Could not send.'));
+  }
+}
+async function chatOpen() {
+  if (!chat.thread) chat.thread = store.get('rm.chat') || newThread();
+  store.set('rm.chat', chat.thread);
+  $('chatSheet').classList.remove('hide'); document.body.classList.add('chatopen'); document.body.style.overflow = 'hidden';
+  chat.unseen = 0; chatFabState(); chatMode_draw(); chatDraw(); chatViewport();
+  chat.stick = true; await chatRefresh();
+}
+function chatClose() { $('chatSheet').classList.add('hide'); document.body.classList.remove('chatopen'); document.body.style.overflow = ''; $('chatPast').classList.add('hide'); chatFabState(); if (chatBusy()) { clearTimeout(chat.timer); chat.timer = setTimeout(chatRefresh, 15000) } }
+function chatMode_draw() { $('chatMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === chatMode())); $('chatMode').title = CHAT_MODE_HINT[chatMode()] }
+function chatViewport() { const v = window.visualViewport, s = $('chatSheet'); if (!v) return; s.style.height = v.height + 'px'; s.style.top = v.offsetTop + 'px'; s.style.bottom = 'auto'; const l = $('chatList'); l.scrollTop = l.scrollHeight }
+async function chatPastOpen() {
+  const box = $('chatPast'); if (!box.classList.contains('hide')) return box.classList.add('hide');
+  box.classList.remove('hide'); box.innerHTML = '<div class="cempty">Loading…</div>';
+  try {
+    const rows = (await dirList(CHAT)).filter(f => f.type === 'dir' && /^t-/.test(f.name)).map(f => f.name).sort().reverse().slice(0, 25);
+    box.innerHTML = rows.length ? rows.map(t => `<button type="button" data-t="${esc(t)}">${esc(threadLabel(t))}${t === chat.thread ? ' · this chat' : ''}</button>`).join('') : '<div class="cempty">No earlier chats yet.</div>';
+  } catch (e) { box.innerHTML = `<div class="cempty">${esc(e.message || 'Could not load.')}</div>` }
+}
+function chatInit() {
+  const on = !!cfg().tok; $('chatFab').classList.toggle('hide', !on);
+  if (on && !chat.inited) {
+    chat.inited = true; chat.thread = store.get('rm.chat') || newThread();
+    chatRead().then(s => { chat.server = s; chat.busyWas = chatBusy(); if (chat.busyWas) { chatFabState(); chat.timer = setTimeout(chatRefresh, 15000) } }).catch(() => {});
+  }
+}
+$('chatFab').onclick = chatOpen;
+$('chatX').onclick = chatClose;
+$('chatNew').onclick = () => { chat.thread = newThread(); chat.server = []; chat.local = []; chat.shots = []; clearTimeout(chat.timer); store.set('rm.chat', chat.thread); $('chatPast').classList.add('hide'); chatThumbs(); chatDraw(); $('chatText').focus() };
+$('chatPastBtn').onclick = chatPastOpen;
+$('chatPast').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; chat.thread = b.dataset.t; chat.server = []; chat.local = []; store.set('rm.chat', chat.thread); $('chatPast').classList.add('hide'); chat.stick = true; chatDraw(); chatRefresh() };
+$('chatMode').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; store.set('rm.chatMode', b.dataset.m); chatMode_draw() };
+$('chatText').addEventListener('input', () => { chatValidate(); chatGrow() });
+$('chatText').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $('chatSend').click() } });
+$('chatSend').onclick = () => { const t = $('chatText').value; if ($('chatSend').disabled) return; $('chatText').value = ''; chatGrow(); chatSend(t) };
+$('chatFile').onchange = async e => {
+  for (const f of [...e.target.files].filter(f => f.type.startsWith('image/')).slice(0, 6 - chat.shots.length)) { try { const blob = await compress(f); chat.shots.push({ blob, url: URL.createObjectURL(blob) }) } catch {} }
+  e.target.value = ''; chatThumbs();
+};
+$('chatThumbs').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { chat.shots.splice(+b.dataset.rm, 1); chatThumbs() } };
+$('chatList').onclick = e => {
+  const q = e.target.closest('[data-q]'); if (q) { const t = $('chatText'); t.value = CHAT_START[+q.dataset.q][2]; chatValidate(); chatGrow(); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return }
+  const g = e.target.closest('[data-go]'); if (g) { const [tab, sub] = g.dataset.go.split(':'); chatClose(); if (sub) store.set('rm.sub.' + tab, sub); showTab(tab); window.scrollTo({ top: 0 }); return }
+  const r = e.target.closest('[data-retry]'); if (r) { const m = chatMsgs().find(x => x.id === r.dataset.retry); if (m) chatSend(m.text, m.images || [], m.id) }
+};
+setInterval(() => { document.querySelectorAll('#chatList [data-since]').forEach(el => { const s = el.dataset.since; if (s) el.textContent = `Claude is working… ${Math.max(0, Math.round((Date.now() - Date.parse(s)) / 1000))}s` }) }, 1000);
+let fabY = 0;       // the chat button tucks away while you scroll down and returns when you scroll up (it never sits on a button you are about to tap)
+window.addEventListener('scroll', () => { const y = window.scrollY, f = $('chatFab'); f.classList.toggle('away', y > fabY + 6 && y > 120); if (y < fabY - 6 || y <= 120) f.classList.remove('away'); fabY = y }, { passive: true });
+if (window.visualViewport) { visualViewport.addEventListener('resize', chatViewport); visualViewport.addEventListener('scroll', chatViewport) }
+const _bootBeforeChat = boot; boot = function () { _bootBeforeChat(); chatInit() };
+chatInit();
