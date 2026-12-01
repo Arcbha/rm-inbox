@@ -1185,7 +1185,7 @@ function drawReels() {
         <div class="tagrow" style="margin-top:2px"><span class="tag">${esc(THEME[r.theme] || r.theme)}</span><span class="tag">${r.captions === 'play' ? 'subtitle play' : 'captions'}</span>${r.section ? `<span class="tag" style="background:var(--brand);color:#fff;box-shadow:none">${esc(r.section)}</span>` : ''}${r.moves ? `<span class="tag">${r.moves} camera</span>` : ''}</div>
         ${r.angle ? `<div class="id" style="margin-top:8px;word-break:normal">${esc(r.angle)}</div>` : ''}
         <div class="meta"><span>${r.duration}s · audit ${st(r.audit)} · critic ${st(r.critic)}</span></div>
-        <div class="meta" style="margin-top:4px"><span>${ago(r.rendered)} · ${r.mb} MB</span><a href="#" data-dl="${esc(r.slug)}">Save ↓</a></div>${costTag(r) ? `<div class="meta" style="margin-top:4px">${costTag(r)}</div>` : ''}
+        <div class="meta" style="margin-top:4px"><span>${ago(r.rendered)} · ${r.mb} MB</span><a href="#" data-dl="${esc(r.slug)}">Save ↓</a></div><div class="meta" style="margin-top:4px">${costTag(r) || '<span class="cost">Claude use: not recorded</span>'}</div>
         <div class="acts" style="display:flex;margin-top:8px"><button class="btn ghost small danger" data-pdel="${esc(r.slug)}" style="flex:1">Delete</button></div></div></div>`).join('') || '<div class="card empty">Nothing rendered yet.</div>';
   reels.forEach(wirePic);
   $('reelGrid').querySelectorAll('[data-dl]').forEach(a => a.onclick = async ev => {
@@ -1308,7 +1308,8 @@ const acctShort = l => (ACCT[l] || 'account ' + l).replace(/^Account /, '');
 const costTag = x => { const c = x && x.cost; if (!c || c.session_pct == null) return '';
   const who = (c.accounts && c.accounts.length ? c.accounts : [c.account]).filter(Boolean).map(acctShort).join(' + ');
   const tip = [c.tokens && c.tokens.total ? `${Math.round(c.tokens.total / 1000)}k tokens` : '', c.minutes ? `${Math.round(c.minutes)} min` : '', c.window_reset ? 'window reset mid-run (upper bound)' : ''].filter(Boolean).join(' · ');
-  return `<span class="cost"${tip ? ` title="${esc(tip)}"` : ''}>${Math.round(c.session_pct)}% of a session${who ? ' · ' + esc(who) : ''}${c.runs > 1 && c.total_pct > c.session_pct ? ` (${Math.round(c.total_pct)}% over ${c.runs} runs)` : ''}</span>` };
+  const tk = c.tokens && (c.tokens.total || c.tokens) ? ` · ${((c.tokens.total || c.tokens) / 1e6).toFixed(1)}M tokens` : '';   // visible on a phone, not only a tooltip (editor 2026-12-01)
+  return `<span class="cost"${tip ? ` title="${esc(tip)}"` : ''}>Claude: ${Math.round(c.session_pct)}% of a session${tk}${who ? ' · ' + esc(who) : ''}${c.runs > 1 && c.total_pct > c.session_pct ? ` (${Math.round(c.total_pct)}% over ${c.runs} runs)` : ''}</span>` };
 // slide navigation (editor 2026-11-30): arrows, "3 / 8", tappable dots and ←/→ on every multi-slide viewer; swipe still works
 const stripAt = sp => Math.max(0, Math.min(sp.children.length - 1, Math.round(sp.scrollLeft / (sp.clientWidth || 1))));
 function stripSync(sp) {
@@ -1358,10 +1359,9 @@ function drawCarousels() {
       <div class="body"><div class="note" style="font-size:15px">${esc(c.title || c.slug)}</div>
         <div class="tagrow" style="margin-top:2px"><span class="tag">${c.slides.length} slides</span></div>
         <div class="meta"><span>${esc(c.slug)} · audit ${st(c.audit)}</span></div>
-        <div class="meta"><span>${c.created ? `Created ${esc(whenIST(c.created))}` : ''}${c.rendered && c.rendered !== c.created ? `${c.created ? ' · ' : ''}updated ${esc(whenIST(c.rendered))}` : ''}${c.postDate ? ` · posts ${esc(fmtDate(c.postDate))}` : ''}</span></div>${costTag(c) ? `<div class="meta" style="margin-top:4px">${costTag(c)}</div>` : ''}
+        <div class="meta"><span>${c.created ? `Created ${esc(whenIST(c.created))}` : ''}${c.rendered && c.rendered !== c.created ? `${c.created ? ' · ' : ''}updated ${esc(whenIST(c.rendered))}` : ''}${c.postDate ? ` · posts ${esc(fmtDate(c.postDate))}` : ''}</span></div><div class="meta" style="margin-top:4px">${costTag(c) || '<span class="cost">Claude use: not recorded</span>'}</div>
         <div class="acts"><button class="btn ghost small danger" data-pdel="${esc(c.slug)}" style="flex:none">Delete</button><button class="btn primary small" data-share="${ci}">${c.slides.length > 3 ? 'Save for Instagram' : ready[cars[ci].slug + cars[ci].rendered] ? `Open share sheet · ${cars[ci].slides.length} ready` : 'Post to Instagram'}</button>${c.caption ? `<button class="btn ghost small" data-cap="${ci}">Copy caption</button>` : ''}</div>
         <div class="acts${c.slides.length > 3 ? ' hide' : ''}"><button class="btn ghost small" data-save="${ci}" style="flex:1">Save to phone (1080×1350)</button></div>
-        <div class="acts"><button class="btn ghost small" data-edit="${ci}">Edit…</button><button class="btn ghost small" data-rate="published" data-ci="${ci}">Published</button><button class="btn ghost small" data-rate="not-published" data-ci="${ci}">Not posted</button></div>
         <div class="msg" id="carMsg${ci}"></div></div></div>`).join('');
   cars.forEach((c, ci) => c.slides.forEach((s, i) => {
     const key = c.slug + '/' + i, el = document.querySelector(`.sl[data-ci="${ci}"][data-si="${i}"]`);
