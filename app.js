@@ -597,7 +597,7 @@ $('forget').onclick = () => { if (armTap($('forget'), 'Tap again to forget')) { 
 let statusTimer = null;
 const TITLE = { today: 'Pre & Post Market', add: 'Newsroom', saved: 'Artwork', studio: 'Studio', learn: 'Learning center', more: 'More' };
 const OLDTAB = { refs: 'learn', news: 'add', plan: 'today', library: 'more', status: 'more' };
-const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes'], more: ['notes', 'library', 'mine', 'status', 'rules', 'playbook', 'strategy'] };
+const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes'], more: ['notes', 'library', 'mine', 'status', 'rules', 'playbook', 'strategy', 'checks'] };
 const subOf = g => { const v = store.get('rm.sub.' + g); return SUBS[g].includes(v) ? v : SUBS[g][0] };
 // ---------- Claude usage left (editor 2026-11-27: "I want to know usage left only … and when it refreshes back") ----------
 // Finance_Repo's usage Action (every 3 h, after every build, and on Refresh) writes usage.json on the `usage` branch:
@@ -724,6 +724,7 @@ function showSub(g, s) {
   if (s === 'library') loadLibrary();
   if (s === 'mine') loadMyRefs();
   if (s === 'rules') loadRules();
+  if (s === 'checks') loadGates();
   if (s === 'playbook') loadPlaybook();
   if (s === 'strategy') loadStrategy();
   if (s === 'status') { loadStatus(); statusTimer = setInterval(loadStatus, 15000) }
@@ -2838,3 +2839,38 @@ window.addEventListener('scroll', () => { const y = window.scrollY, f = $('chatF
 if (window.visualViewport) { visualViewport.addEventListener('resize', chatViewport); visualViewport.addEventListener('scroll', chatViewport) }
 const _bootBeforeChat = boot; boot = function () { _bootBeforeChat(); chatInit() };
 chatInit();
+
+// Quality checks (editor 2026-12-01: "where to find taste list? … I didn't know what all 3 pts mean and their implementation is on or not"):
+// studio/gates.json — every check with a plain line, its tier, and a button that moves it between floor and taste (one commit)
+let gates = null;
+async function loadGates() {
+  try { gates = JSON.parse(await fileText('studio/gates.json')) } catch (e) { $('gtBody').innerHTML = `<div class="card"><div class="empty">Couldn't read the checks: ${esc(e.message)}</div></div>`; return }
+  drawGates();
+}
+function drawGates() {
+  const part = (kind, title, sub) => {
+    const ex = gates['explain_' + kind] || {}, taste = new Set(gates[kind + '_taste'] || []);
+    const names = Object.keys(ex).sort((a, b) => (taste.has(a) - taste.has(b)) || a.localeCompare(b));
+    const nF = names.filter(n => !taste.has(n)).length;
+    return `<div class="card"><h2 style="margin:0">${title}</h2><p class="hint" style="margin:4px 0 6px">${sub} · ${nF} floor · ${names.length - nF} taste</p>${names.map(n => {
+      const t = taste.has(n);
+      return `<div class="gt"><div class="b"><div class="n">${esc(n)}<span class="gtag ${t ? 'taste' : 'floor'}">${t ? 'TASTE' : 'FLOOR'}</span></div><div class="e">${esc(ex[n])}</div></div>
+        <button class="btn ghost small" type="button" data-gmove="${kind}|${esc(n)}">${t ? 'Make floor' : 'Make taste'}</button></div>` }).join('')}</div>`;
+  };
+  $('gtBody').innerHTML = part('carousel', 'Carousel checks', 'every slide of every carousel') + part('poster', 'Cover & poster checks', 'the cover poster and single posters');
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-gmove]'); if (!b || !gates) return;
+  const [kind, name] = b.dataset.gmove.split('|'), key = kind + '_taste', toTaste = !(gates[key] || []).includes(name);
+  b.disabled = true; b.textContent = 'Saving…';
+  try {
+    const { repo } = cfg();
+    await commitFiles([], `rm-inbox: quality check "${name}" → ${toTaste ? 'taste' : 'floor'}`, null, async head => {
+      const g = JSON.parse(utf8b64((await api(`/repos/${repo}/contents/studio/gates.json?ref=${head}`)).content));
+      const L = new Set(g[key] || []); toTaste ? L.add(name) : L.delete(name); g[key] = [...L];
+      gates = g;
+      return [{ path: 'studio/gates.json', b64: b64utf8(JSON.stringify(g, null, 1) + '\n') }];
+    });
+    drawGates(); msg('gtMsg', 'ok', `“${esc(name)}” is now ${toTaste ? 'taste (a note, never blocks)' : 'floor (blocks the post)'} — from the next post.`);
+  } catch (err) { b.disabled = false; b.textContent = toTaste ? 'Make taste' : 'Make floor'; msg('gtMsg', 'err', esc(err.message)) }
+});
