@@ -161,7 +161,7 @@ async function loadLive() {
     const [lv, reqs, jobs] = await Promise.all([
       api(`/repos/${repo}/contents/live.json?ref=live`).then(r => JSON.parse(utf8b64(r.content))).catch(() => ({ runs: [] })),
       dirList('studio/schedule/build'), dirList('studio/jobs')]);
-    for (const f of reqs.filter(f => f.name.endsWith('.json')).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 10)) {
+    for (const f of reqs.filter(f => f.name.endsWith('.json')).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 25)) {
       const c = liveReq[f.name];
       if (!c || c.sha !== f.sha) liveReq[f.name] = { sha: f.sha, m: await jsonAt(f.path) };
     }
@@ -172,13 +172,13 @@ async function loadLive() {
     }
     if (Date.now() - artStatusAt > 600000) { artStatusAt = Date.now(); jsonAt('studio/artwork/status.json').then(drawArtPrompt).catch(() => {}) }
     const live = Object.fromEntries((lv.runs || []).map(r => [r.id + '.json', r]));
-    const rows = [];
+    const rows = [], hist = [];        // hist: older finished runs, kept for the Notifications page (editor 2026-12-01)
     for (const [name, { m }] of Object.entries(liveReq).sort((a, b) => b[0].localeCompare(a[0]))) {
       if (!m) continue;
       const L = live[name];
       const st = ['pending', 'limited'].includes(m.status) && L && L.status === 'running' && mins(lv.updated) < 5 ? 'running' : (m.status || 'pending');
       const age = mins(m.finished || m.added);
-      if ((st === 'done' && age > 90) || (st === 'failed' && age > 720) || st === 'running' && !L && age > 180) continue;
+      if ((st === 'done' && age > 90) || (st === 'failed' && age > 720) || st === 'running' && !L && age > 180) { if (age < 7 * 1440) hist.push({ st, name, m }); continue }
       rows.push({ st, name, m, L });
     }
     if (Date.now() - chatScan > 120000) { chatScan = Date.now(); chatJobs = await scanChatJobs().catch(() => chatJobs) }
@@ -189,18 +189,20 @@ async function loadLive() {
       if (m && (m.updated || '') >= (j.updated || '')) continue;
       if (!blocked.some(x => x.m.id === j.id)) blocked.push({ m: j, chatOnly: true });
     }
-    drawLive(rows, blocked, lv);
+    drawLive(rows, blocked, lv, hist);
     if (rows.some(r => ['running', 'pending'].includes(r.st))) next = 20000;
   } catch (e) { /* the bar stays as it was; the next poll retries */ }
   liveBusy = false;
   pollLive(document.visibilityState === 'visible' ? next : 300000);
 }
-function drawLive(rows, blocked, lv) {
+function drawLive(rows, blocked, lv, hist = []) {
   const by = s => rows.filter(r => r.st === s);
   const run = by('running'), wait = by('pending'), lim = by('limited'), bad = by('failed'), done = by('done');
   const any = rows.length + blocked.length;
   $('live').classList.toggle('hide', !any);
-  if (!any) return;
+  const nBadge = blocked.length + lim.length + bad.length;          // what wants a look: needs you · paused · failed
+  $('bell').classList.remove('hide'); $('bellN').textContent = nBadge; $('bellN').classList.toggle('hide', !nBadge);
+  if (!any) { $('liveList').innerHTML = `<div class="nempty">Nothing needs you right now.</div>${histHtml(hist)}`; return }
   const lead = run[0], dot = run.length ? 'run' : blocked.length || lim.length || wait.length ? 'wait' : bad.length ? 'err' : 'ok';
   const what = r => `${esc(r.m.slug)}${r.L && r.L.agent ? ` · ${esc(r.L.agent)}` : ''}${r.L && r.L.stage ? ` · ${esc(r.L.stage)}` : ''}${r.L && r.L.progress ? ` ${esc(r.L.progress)}` : ''}`;
   const sum = lead ? `<b>Building</b> <span>${what(lead)} · ${dur(mins((lead.L && lead.L.started) || lead.m.added))}</span>`
@@ -209,36 +211,69 @@ function drawLive(rows, blocked, lv) {
     : wait.length ? `<b>Starting</b> <span>${esc(wait[0].m.slug)}</span>`
     : bad.length ? `<b>Failed</b> <span>${esc(bad[0].m.slug)}</span>` : `<b>Ready</b> <span>${esc(done[0].m.slug)} — in Studio</span>`;
   const more = run.length + wait.length + lim.length + blocked.length - 1;
-  $('liveSum').innerHTML = `<span class="dot ${dot}"></span><span class="t">${sum}${more > 0 ? ` <span>· +${more} more</span>` : ''}</span><span class="chev">${liveOpen ? '▲' : '▼'}</span>`;
+  $('liveSum').innerHTML = `<span class="dot ${dot}"></span><span class="t">${sum}${more > 0 ? ` <span>· +${more} more</span>` : ''}</span><span class="chev">›</span>`;
   const title = r => `${esc(KIND_WORD[r.m.kind] || r.m.kind)} · ${esc(r.m.slug)}`;
-  const row = (d, h, sub, extra = '') => `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${h}</div>${sub ? `<div class="d">${sub}</div>` : ''}${extra}</div></div>`;
-  const out = [];
+  const row = (d, h, sub, extra = '', at = '') => `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${h}</div>${sub ? `<div class="d">${sub}</div>` : ''}${at ? `<div class="tm">${esc(whenIST(at))}</div>` : ''}${extra}</div></div>`;
+  const out = [], sec = t => out.push(`<div class="nsec">${t}</div>`);
+  if (blocked.length) sec('Needs you');
   for (const j of blocked) {
     const open = `<a class="btn ${j.chatOnly ? 'primary' : 'ghost'} small" href="${esc(j.m.session_url || 'https://claude.ai/code')}" target="_blank" rel="noopener">Open the chat ↗</a>`;
     out.push(j.chatOnly
       ? row('wait', `Needs you in the Claude app · ${esc(j.m.id)}`, `${esc(j.m.blocked || 'waiting on you')}<br>This run is in a Claude chat — answer it there.`, `<div class="row2">${open}</div>`)
       : row('wait', `Needs you · ${esc(j.m.id)}`, esc(j.m.blocked || 'waiting on you'),
-        `<div class="row2"><input placeholder="Your answer" data-ans-in="${esc(j.m.id)}"><button class="btn primary small" data-ans="${esc(j.m.id)}">Send</button>${j.m.where === 'chat' && j.m.session_url ? open : ''}</div>`));
+        `<details class="ctx" data-ctx="${esc(j.m.id)}" data-ctxpath="${esc(j.m.context || '')}"><summary>See what it picked</summary><div class="ctxb">Loading…</div></details><div class="row2"><input placeholder="Your answer" data-ans-in="${esc(j.m.id)}"><button class="btn primary small" data-ans="${esc(j.m.id)}">Send</button>${j.m.where === 'chat' && j.m.session_url ? open : ''}</div>`));
   }
+  if (run.length || wait.length) sec('Building');
   for (const r of run) {
     const L = r.L || {};
     out.push(row('run', title(r),
       `${L.agent ? `<b>${esc(L.agent)}</b> · ` : ''}${esc(L.stage || 'starting')}${L.progress ? ' ' + esc(L.progress) : ''} · ${dur(mins(L.started || r.m.added))}${L.account ? ` · ${esc(ACCT[L.account] || 'account ' + L.account)}` : ''}${mins(lv.updated) > 3 ? ` · no update for ${dur(mins(lv.updated))}` : ''}`,
       (L.trail || []).length ? `<div class="trail">${L.trail.slice(-5).map((t, i, a) => i === a.length - 1 ? `<b>${esc(t)}</b>` : esc(t)).join(' → ')}</div>` : ''));
   }
-  for (const r of wait) out.push(row('wait', title(r), 'waiting for GitHub to start it'));
-  for (const r of lim) out.push(row('wait', title(r), esc(r.m.error || 'paused at a usage limit — continues by itself')));
-  for (const r of bad) out.push(row('err', title(r), esc((r.m.error || 'failed').slice(0, 220)),
-    `<div class="row2"><button class="btn ghost small" data-retry="${esc(r.name)}">Retry</button></div>`));
-  for (const r of done) out.push(row('ok', title(r), `ready${r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''} — open Studio`));
-  $('liveList').innerHTML = out.join('');
-  $('liveList').classList.toggle('hide', !liveOpen);
+  for (const r of wait) out.push(row('wait', title(r), 'waiting for GitHub to start it', '', r.m.added));
+  if (lim.length) sec('Paused');
+  for (const r of lim) out.push(row('wait', title(r), esc(r.m.error || 'paused at a usage limit — continues by itself'), '', r.m.finished || r.m.added));
+  if (bad.length) sec('Failed');
+  for (const r of bad) out.push(row('err', title(r), esc(r.m.error || 'failed'),
+    `<div class="row2"><button class="btn ghost small" data-retry="${esc(r.name)}">Retry</button></div>`, r.m.finished || r.m.added));
+  if (done.length) sec('Ready');
+  for (const r of done) out.push(row('ok', title(r), `ready${r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''} — open Studio`, '', r.m.finished));
+  const keep = {}; $('liveList').querySelectorAll('details.ctx[open]').forEach(x => keep[x.dataset.ctx] = 1);
+  $('liveList').innerHTML = out.join('') + histHtml(hist);
+  $('liveList').querySelectorAll('details.ctx').forEach(x => { if (keep[x.dataset.ctx]) { x.open = true; loadCtx(x) } });
 }
 $('artPrompt').addEventListener('click', e => {
   if (e.target.closest('button')) { try { localStorage.setItem('rm.artPromptOff', new Date().toDateString()) } catch {} $('artPrompt').classList.add('hide'); return }
   store.set('rm.sub.saved', 'bookmarks'); showTab('saved'); window.scrollTo({ top: 0 });
 });
-$('liveSum').onclick = () => { liveOpen = !liveOpen; $('liveList').classList.toggle('hide', !liveOpen); const c = $('liveSum').querySelector('.chev'); if (c) c.textContent = liveOpen ? '▲' : '▼' };
+// the Notifications page (editor 2026-12-01): the bell (every tab) or a tap on the live bar opens it
+function histHtml(hist) {
+  if (!hist.length) return '';
+  const W = { done: ['ok', 'ready'], failed: ['err', 'failed'], limited: ['wait', 'paused'], retry: ['wait', 'retrying'] };
+  return `<div class="nsec">Earlier</div>` + hist.sort((a, b) => (b.m.finished || b.m.added || '').localeCompare(a.m.finished || a.m.added || '')).map(r => {
+    const [d, w] = W[r.st] || ['wait', r.st];
+    return `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${esc(KIND_WORD[r.m.kind] || r.m.kind)} · ${esc(r.m.slug)}</div><div class="d">${w}${r.st === 'failed' && r.m.error ? ' — ' + esc(r.m.error.slice(0, 160)) : r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''}</div><div class="tm">${esc(whenIST(r.m.finished || r.m.added))}</div></div></div>` }).join('');
+}
+// what a blocked run has drafted, shown under its question (editor 2026-12-01: "the post which is asking my input — where do I see
+// the news selected"): the job's `context` file, else the pre/post-market picks (news/inbox/<id>/picks.md) or the deep-dive menu
+const ctxCache = {};
+const mdLite = t => esc(t).split('\n').map(l => /^#+\s/.test(l) ? `<b>${l.replace(/^#+\s*/, '')}</b>` : /^\d+\.\s|^- /.test(l) ? `<div class="ci">${l.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</div>` : l.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')).join('<br>').replace(/(<\/div>)<br>/g, '$1');
+async function loadCtx(el) {
+  const id = el.dataset.ctx, box = el.querySelector('.ctxb');
+  if (ctxCache[id]) { box.innerHTML = ctxCache[id]; return }
+  const dm = id.match(/^(midday|evening)-(\d{4}-\d{2}-\d{2})/);
+  const tries = [el.dataset.ctxpath, `news/inbox/${id}/picks.md`, dm && `news/deepdive/${dm[2]}/${dm[1]}.json`, `studio/carousels/${id}/notes.md`].filter(Boolean);
+  for (const p of tries) {
+    try { const t = await fileText(p);
+      box.innerHTML = ctxCache[id] = (p.endsWith('.json') ? (() => { const j = JSON.parse(t); return (j.candidates || []).map((c, i) => `<div class="ci">${i + 1}. <b>${esc(c.title || c.subject || '')}</b> — ${esc(c.why || c.angle || '')}</div>`).join('') || mdLite(t.slice(0, 3000)) })() : mdLite(t.slice(0, 6000)));
+      return } catch {}
+  }
+  box.textContent = 'Nothing drafted yet for this run.';
+}
+document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.ctx') && e.target.open) loadCtx(e.target) }, true);
+function openNotes() { liveOpen = true; $('noteSheet').classList.remove('hide'); document.body.style.overflow = 'hidden'; pollLive(300) }
+function closeNotes() { liveOpen = false; $('noteSheet').classList.add('hide'); document.body.style.overflow = '' }
+$('liveSum').onclick = openNotes; $('bell').onclick = openNotes; $('noteClose').onclick = closeNotes;
 $('liveList').addEventListener('click', async e => {
   const ans = e.target.closest('[data-ans]'), rt = e.target.closest('[data-retry]');
   if (ans) {
