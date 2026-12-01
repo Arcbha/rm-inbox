@@ -1306,20 +1306,30 @@ const rateHtml = (slug, ci) => `<div class="rate" role="group" aria-label="Rate 
 // (same art · new palette · wild — COVER-PLAYBOOK §11 in Finance_Repo; older posts faithful · push · wild, studio/posters/<cover>/concepts)
 // under the post; tap one, then "Use this cover" → build-now revise "Cover option <id>"
 const KIND_LABEL = { 'same-art': 'Same art', 'new-palette': 'New palette', wild: 'Wild', faithful: 'Faithful', push: 'Push' };
+// the pick this phone sent (editor 2026-12-01: "Once I have picked let there be a tick option so that I know it has recorded my
+// response") — kept until the studio writes it back as coverOptions.editor_pick
+const myPick = slug => { try { return JSON.parse(store.get('rm.copick.' + slug) || 'null') } catch { return null } };
+const pickedLine = (o, slug) => { const m = myPick(slug), id = o.editor_pick || (m && m.id); if (!id) return '';
+  const x = o.options.find(y => y.id === id) || {};
+  return `<div class="picked" id="coPicked">✓ Your pick is recorded: <b>${esc(id.toUpperCase())} · ${esc(KIND_LABEL[x.kind] || x.kind || id)}</b>${m && m.id === id ? ` — sent ${esc(whenIST(m.at))}` : ''}${o.editor_pick ? '' : ' · the studio is building it (see the bar at the top)'}</div>` };
 const coverOptsHtml = (c, ci) => { const o = c.coverOptions; if (!o || !o.options || o.options.length < 2) return '';
-  const cur = o.editor_pick || o.chosen;
+  const mp = myPick(c.slug), picked = o.editor_pick || (mp && mp.id);
+  const cur = picked || o.chosen;
+  const tick = x => x.id === picked ? ' <span class="tick">✓ Your pick</span>' : '';
   // 3 options × the first 3 slides as stills (editor 2026-12-01: "3 options with 3 slides … the options are only images and then
   // once I choose the cover gets into videos"): one row per option — cover · slide 2 · slide 3
   const strips = o.options.some(x => (x.slides || []).length);
   if (strips) return `<div class="copts"><h4>Cover options · first 3 slides</h4><div class="row strips">${o.options.map(x => `<button type="button" class="copt${x.id === cur ? ' sel' : ''}" data-copt="${ci}:${esc(x.id)}">
-    <span class="k">${esc(x.id.toUpperCase())} · ${esc(KIND_LABEL[x.kind] || x.kind || x.id)}${x.id === o.chosen ? ` <span class="pk">Studio's pick</span>` : ''}</span>
+    <span class="k">${esc(x.id.toUpperCase())} · ${esc(KIND_LABEL[x.kind] || x.kind || x.id)}${x.id === o.chosen ? ` <span class="pk">Studio's pick</span>` : ''}${tick(x)}</span>
     <div class="strip">${[x.src, ...(x.slides || [])].map(s => `<div class="im" data-cimg="${esc(s)}"></div>`).join('')}</div></button>`).join('')}</div>
     <div class="idea" id="coIdea${ci}">${esc((o.options.find(x => x.id === cur) || {}).title || '')}${o.why && cur === o.chosen ? ' — ' + esc(o.why) : ''}</div>
-    <div class="acts hide" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this option</button></div></div>`;
+    <div class="acts hide" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this option</button></div>
+    <div id="coPick${ci}">${pickedLine(o, c.slug)}</div></div>`;
   return `<div class="copts"><h4>Cover options</h4><div class="row">${o.options.map(x => `<button type="button" class="copt${x.id === cur ? ' sel' : ''}" data-copt="${ci}:${esc(x.id)}">
-    <div class="im" data-cimg="${esc(x.src)}"></div><span class="k">${esc(KIND_LABEL[x.kind] || x.kind || x.id)}</span><span class="pk">${x.id === o.chosen ? "Studio's pick" : '&nbsp;'}</span></button>`).join('')}</div>
+    <div class="im" data-cimg="${esc(x.src)}"></div><span class="k">${esc(KIND_LABEL[x.kind] || x.kind || x.id)}${tick(x)}</span><span class="pk">${x.id === o.chosen ? "Studio's pick" : '&nbsp;'}</span></button>`).join('')}</div>
     <div class="idea" id="coIdea${ci}">${esc((o.options.find(x => x.id === cur) || {}).title || '')}${o.why && cur === o.chosen ? ' — ' + esc(o.why) : ''}</div>
-    <div class="acts hide" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this cover</button></div></div>` };
+    <div class="acts hide" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this cover</button></div>
+    <div id="coPick${ci}">${pickedLine(o, c.slug)}</div></div>` };
 let coSel = {};
 document.addEventListener('click', async e => {
   const rv = e.target.closest('[data-rv]'), rs = e.target.closest('[data-rsend]'), rc = e.target.closest('[data-rcancel]');
@@ -1339,11 +1349,17 @@ document.addEventListener('click', async e => {
   if (co) { const [ci, id] = co.dataset.copt.split(':'), o = cars[ci].coverOptions, x = o.options.find(y => y.id === id);
     coSel['c' + ci] = id; document.querySelectorAll(`[data-copt^="${ci}:"]`).forEach(b => b.classList.toggle('sel', b === co));
     $('coIdea' + ci).textContent = [x.title, x.idea, x.beats ? 'Beyond the reference: ' + x.beats : ''].filter(Boolean).join(' — ');
-    $('coUse' + ci).classList.toggle('hide', id === o.editor_pick || (!o.editor_pick && id === o.chosen && !(x.slides || []).length)); return }
+    const pk = o.editor_pick || (myPick(cars[ci].slug) || {}).id;
+    $('coUse' + ci).classList.toggle('hide', id === pk || (!pk && id === o.chosen && !(x.slides || []).length)); return }
   if (cu) { const ci = +cu.dataset.cuse, c = cars[ci], id = coSel['c' + ci]; if (!id) return;
     cu.disabled = true;
     try { await commitFiles([buildFile(c.slug, 'revise', `Cover option ${id}`)], `rm-inbox: cover option ${id} for ${c.slug}`);
-      $('coUse' + ci).classList.add('hide'); msg('carMsg' + ci, 'ok', 'Sent — the studio finishes that option (the cover becomes its video) and builds the rest of the post (follow it in the bar at the top).'); pollLive(2500);
+      store.set('rm.copick.' + c.slug, JSON.stringify({ id, at: new Date().toISOString() }));
+      $('coUse' + ci).classList.add('hide');
+      document.querySelectorAll(`[data-copt^="${ci}:"] .tick`).forEach(e => e.remove());
+      const kEl = document.querySelector(`[data-copt="${ci}:${id}"] .k`); if (kEl) kEl.insertAdjacentHTML('beforeend', ' <span class="tick">✓ Your pick</span>');
+      $('coPick' + ci).innerHTML = pickedLine(c.coverOptions, c.slug);
+      msg('carMsg' + ci, 'ok', '✓ Recorded — the studio finishes that option (the cover becomes its video) and builds the rest of the post (follow it in the bar at the top).'); pollLive(2500);
     } catch (err) { msg('carMsg' + ci, 'err', esc(err.message)) }
     cu.disabled = false }
 });
