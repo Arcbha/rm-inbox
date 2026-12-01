@@ -1250,6 +1250,50 @@ async function playReel(el, r) {
     el.appendChild(b);
   });
 }
+// One-tap rating (editor 2026-12-01: "create easy ui for me to rate things"): Loved · Fine · Wrong + an optional why → a build-now
+// request of kind rate (note "loved — why"); the studio's /rate turns loved into studio/LOVED.md, wrong into evidence. Remembered per post.
+const RATE = [['loved', '♥', 'Loved'], ['fine', '✓', 'Fine'], ['wrong', '✕', 'Wrong']];
+const rated = slug => store.get('rm.rated.' + slug);
+const rateHtml = (slug, ci) => `<div class="rate" role="group" aria-label="Rate this post">${RATE.map(([v, ic, w]) =>
+  `<button type="button" class="${rated(slug) === v ? 'on' : ''}" data-rv="${v}" data-rci="${ci}"><span class="ic" aria-hidden="true">${ic}</span>${w}</button>`).join('')}</div>
+  <div class="rwhy hide" id="rwhy${ci}"><textarea id="rwhyT${ci}" placeholder="Why? (optional) — what worked, or what didn't"></textarea>
+  <div class="acts"><button class="btn primary small" type="button" data-rsend="${ci}" style="flex:1">Send</button><button class="btn ghost small" type="button" data-rcancel="${ci}">Cancel</button></div></div>`;
+// Cover options (editor 2026-12-01: "easy ui for me to chose one of the options of cover art"): the poster-artist's 3 concepts
+// (faithful · push · wild, studio/posters/<cover>/concepts) under the post; tap one, then "Use this cover" → build-now revise "Cover option <id>"
+const KIND_LABEL = { faithful: 'Faithful', push: 'Push', wild: 'Wild' };
+const coverOptsHtml = (c, ci) => { const o = c.coverOptions; if (!o || !o.options || o.options.length < 2) return '';
+  const cur = o.editor_pick || o.chosen;
+  return `<div class="copts"><h4>Cover options</h4><div class="row">${o.options.map(x => `<button type="button" class="copt${x.id === cur ? ' sel' : ''}" data-copt="${ci}:${esc(x.id)}">
+    <div class="im" data-cimg="${esc(x.src)}"></div><span class="k">${esc(KIND_LABEL[x.kind] || x.kind || x.id)}</span><span class="pk">${x.id === o.chosen ? "Studio's pick" : '&nbsp;'}</span></button>`).join('')}</div>
+    <div class="idea" id="coIdea${ci}">${esc((o.options.find(x => x.id === cur) || {}).title || '')}${o.why && cur === o.chosen ? ' — ' + esc(o.why) : ''}</div>
+    <div class="acts hide" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this cover</button></div></div>` };
+let coSel = {};
+document.addEventListener('click', async e => {
+  const rv = e.target.closest('[data-rv]'), rs = e.target.closest('[data-rsend]'), rc = e.target.closest('[data-rcancel]');
+  const co = e.target.closest('[data-copt]'), cu = e.target.closest('[data-cuse]');
+  if (rv) { const ci = rv.dataset.rci; coSel['r' + ci] = rv.dataset.rv;
+    document.querySelectorAll(`[data-rci="${ci}"]`).forEach(b => b.classList.toggle('on', b === rv));
+    $('rwhy' + ci).classList.remove('hide'); const sb = document.querySelector(`[data-rsend="${ci}"]`); if (sb) sb.textContent = 'Send “' + (RATE.find(r => r[0] === rv.dataset.rv) || [])[2] + '”';
+    return }
+  if (rc) { const ci = rc.dataset.rcancel; $('rwhy' + ci).classList.add('hide'); document.querySelectorAll(`[data-rci="${ci}"]`).forEach(b => b.classList.toggle('on', rated(cars[ci].slug) === b.dataset.rv)); return }
+  if (rs) { const ci = +rs.dataset.rsend, c = cars[ci], v = coSel['r' + ci]; if (!v) return; const why = $('rwhyT' + ci).value.trim();
+    rs.disabled = true;
+    try { await commitFiles([buildFile(c.slug, 'rate', v + (why ? ' — ' + why : ''))], `rm-inbox: rate ${c.slug} ${v}`);
+      store.set('rm.rated.' + c.slug, v); $('rwhy' + ci).classList.add('hide'); $('rwhyT' + ci).value = '';
+      msg('carMsg' + ci, 'ok', `Rated ${v} — the studio learns from it.`); pollLive(2500);
+    } catch (err) { msg('carMsg' + ci, 'err', esc(err.message)) }
+    rs.disabled = false; return }
+  if (co) { const [ci, id] = co.dataset.copt.split(':'), o = cars[ci].coverOptions, x = o.options.find(y => y.id === id);
+    coSel['c' + ci] = id; document.querySelectorAll(`[data-copt^="${ci}:"]`).forEach(b => b.classList.toggle('sel', b === co));
+    $('coIdea' + ci).textContent = [x.title, x.idea, x.beats ? 'Beyond the reference: ' + x.beats : ''].filter(Boolean).join(' — ');
+    $('coUse' + ci).classList.toggle('hide', id === (o.editor_pick || o.chosen)); return }
+  if (cu) { const ci = +cu.dataset.cuse, c = cars[ci], id = coSel['c' + ci]; if (!id) return;
+    cu.disabled = true;
+    try { await commitFiles([buildFile(c.slug, 'revise', `Cover option ${id}`)], `rm-inbox: cover option ${id} for ${c.slug}`);
+      $('coUse' + ci).classList.add('hide'); msg('carMsg' + ci, 'ok', 'Sent — the studio finishes that cover and re-renders the post (follow it in the bar at the top).'); pollLive(2500);
+    } catch (err) { msg('carMsg' + ci, 'err', esc(err.message)) }
+    cu.disabled = false }
+});
 // Fix / rate a carousel or poster from Studio (editor 2026-11-26): a build-now request of kind revise | rate
 document.addEventListener('click', async e => {
   const f = e.target.closest('[data-fix]'), fs = e.target.closest('[data-fixsend]'), rt = e.target.closest('[data-rate]');
@@ -1362,7 +1406,12 @@ function drawCarousels() {
         <div class="meta"><span>${c.created ? `Created ${esc(whenIST(c.created))}` : ''}${c.rendered && c.rendered !== c.created ? `${c.created ? ' · ' : ''}updated ${esc(whenIST(c.rendered))}` : ''}${c.postDate ? ` · posts ${esc(fmtDate(c.postDate))}` : ''}</span></div><div class="meta" style="margin-top:4px">${costTag(c) || '<span class="cost">Claude use: not recorded</span>'}</div>
         <div class="acts"><button class="btn ghost small danger" data-pdel="${esc(c.slug)}" style="flex:none">Delete</button><button class="btn primary small" data-share="${ci}">${c.slides.length > 3 ? 'Save for Instagram' : ready[cars[ci].slug + cars[ci].rendered] ? `Open share sheet · ${cars[ci].slides.length} ready` : 'Post to Instagram'}</button>${c.caption ? `<button class="btn ghost small" data-cap="${ci}">Copy caption</button>` : ''}</div>
         <div class="acts${c.slides.length > 3 ? ' hide' : ''}"><button class="btn ghost small" data-save="${ci}" style="flex:1">Save to phone (1080×1350)</button></div>
+        ${coverOptsHtml(c, ci)}
+        ${rateHtml(c.slug, ci)}
         <div class="msg" id="carMsg${ci}"></div></div></div>`).join('');
+  document.querySelectorAll('[data-cimg]').forEach(el => { const u = el.dataset.cimg; if (!u) return;
+    if (carImgs[u]) el.style.backgroundImage = `url(${carImgs[u]})`;
+    else rawFile(u, 'image/jpeg').then(b => { el.style.backgroundImage = `url(${carImgs[u] = URL.createObjectURL(b)})` }).catch(() => {}) });
   cars.forEach((c, ci) => c.slides.forEach((s, i) => {
     const key = c.slug + '/' + i, el = document.querySelector(`.sl[data-ci="${ci}"][data-si="${i}"]`);
     const show = u => { if (el) el.style.backgroundImage = `url(${u})` };
