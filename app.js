@@ -239,7 +239,12 @@ function drawLive(rows, blocked, lv, hist = []) {
   if (done.length) sec('Ready');
   for (const r of done) out.push(row('ok', title(r), `ready${r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''} — open Studio`, '', r.m.finished));
   const keep = {}; $('liveList').querySelectorAll('details.ctx[open]').forEach(x => keep[x.dataset.ctx] = 1);
+  // never wipe an answer being typed (editor 2026-12-01: typed "Build it", sent, nothing happened — the 20 s redraw had emptied the box)
+  const typed = {}; $('liveList').querySelectorAll('[data-ans-in]').forEach(x => { if (x.value) typed[x.dataset.ansIn] = x.value });
+  const act = document.activeElement;
+  if (act && act.matches && act.matches('#liveList [data-ans-in]')) return;      // typing right now: redraw on the next poll
   $('liveList').innerHTML = out.join('') + histHtml(hist);
+  $('liveList').querySelectorAll('[data-ans-in]').forEach(x => { if (typed[x.dataset.ansIn]) x.value = typed[x.dataset.ansIn] });
   $('liveList').querySelectorAll('details.ctx').forEach(x => { if (keep[x.dataset.ctx]) { x.open = true; loadCtx(x) } });
 }
 $('artPrompt').addEventListener('click', e => {
@@ -277,10 +282,13 @@ $('liveSum').onclick = openNotes; $('bell').onclick = openNotes; $('noteClose').
 $('liveList').addEventListener('click', async e => {
   const ans = e.target.closest('[data-ans]'), rt = e.target.closest('[data-retry]');
   if (ans) {
-    const id = ans.dataset.ans, v = $('liveList').querySelector(`[data-ans-in="${CSS.escape(id)}"]`).value.trim(); if (!v) return;
-    ans.disabled = true;
-    try { await commitFiles([buildFile(id, 'resume', v)], `rm-inbox: answer for ${id}`); ans.textContent = 'Sent'; pollLive(2500) }
-    catch (err) { ans.disabled = false; ans.textContent = 'Retry' }
+    const id = ans.dataset.ans, inp = $('liveList').querySelector(`[data-ans-in="${CSS.escape(id)}"]`), v = inp ? inp.value.trim() : '';
+    const say = (t, bad) => { let n = ans.closest('.b').querySelector('.ansmsg'); if (!n) { n = document.createElement('div'); n.className = 'ansmsg'; ans.closest('.row2').after(n) } n.textContent = t; n.classList.toggle('bad', !!bad) };
+    if (!v) { say('Type your answer first.', true); if (inp) inp.focus(); return }
+    ans.disabled = true; ans.textContent = 'Sending…';
+    try { await commitFiles([buildFile(id, 'resume', v)], `rm-inbox: answer for ${id}`); ans.textContent = 'Sent'; inp.value = ''; inp.blur();
+      say('Sent — the run picks it up and continues (it shows under Building). If every Claude account is at its limit it starts after the reset.'); pollLive(2500) }
+    catch (err) { ans.disabled = false; ans.textContent = 'Send'; say('Not sent: ' + err.message + ' — tap Send again.', true) }
   }
   if (rt) {
     const m = (liveReq[rt.dataset.retry] || {}).m; if (!m) return;
