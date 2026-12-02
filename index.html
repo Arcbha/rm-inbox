@@ -284,6 +284,20 @@ input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-he
 .livesum .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .livesum .t span,.lrow .d{color:var(--sub);font-weight:500}
 .livesum .chev{color:var(--sub);font-size:12px}
+.livesum{position:relative;overflow:hidden}
+.livesum .tl{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.livesum .tl.in{animation:livein .38s cubic-bezier(.2,.8,.2,1)}
+@keyframes livein{from{transform:translateY(70%);opacity:0}to{transform:none;opacity:1}}
+.livesum .lpos{font-size:11px;color:var(--sub);font-weight:600;font-variant-numeric:tabular-nums}
+.livesum .lfor{font-size:11px;font-weight:700;color:#fff;background:#f5a623;border-radius:999px;padding:3px 8px;white-space:nowrap}
+.livesum .tick,.lrow .tick{font-variant-numeric:tabular-nums}
+.livesum .lbar,.lrow .lprog{position:absolute;left:14px;right:14px;bottom:3px;height:2px;border-radius:2px;background:rgba(169,10,37,.12);overflow:hidden}
+.lrow .lprog{position:relative;left:0;right:0;bottom:0;height:3px;margin-top:7px}
+.livesum .lbar i,.lrow .lprog i{position:absolute;left:0;top:0;bottom:0;background:var(--brand);border-radius:2px;transition:width .6s}
+.livesum .lbar.ind i,.lrow .lprog.ind i{animation:liveind 1.6s ease-in-out infinite}
+@keyframes liveind{0%{left:-30%}100%{left:100%}}
+.nsec .nn{display:inline-block;margin-left:6px;background:#f5a623;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;letter-spacing:0}
+@media (prefers-reduced-motion:reduce){.livesum .lbar.ind i,.lrow .lprog.ind i{animation:none;left:0}}
 .dot.run{animation:livepulse 1.4s ease-in-out infinite}
 @keyframes livepulse{50%{opacity:.35}}
 .livelist{background:#fff;border-radius:16px;margin-top:8px;padding:2px 14px;box-shadow:0 0 0 1px var(--line)}
@@ -419,7 +433,20 @@ body.typing .chatfab,body.chatopen .chatfab{display:none}
 .chat .cpast button{display:block;width:100%;text-align:left;border:0;font:inherit;font-size:15px;font-weight:600;padding:13px 14px;margin-bottom:8px;border-radius:14px;background:#fff;box-shadow:var(--shadow);color:var(--ink)}
 code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 5px}
 .rate{display:flex;gap:8px;margin-top:10px}.rate button{flex:1;border:0;font:inherit;font-size:14px;font-weight:650;padding:10px 6px;border-radius:12px;background:#fff;color:var(--ink);box-shadow:0 0 0 1px var(--line)}
-.rate button.on{background:var(--ink);color:#fff;box-shadow:none}.rate button .ic{display:block;font-size:18px;line-height:1.1}
+.rate button.on{background:var(--ink);color:#fff;box-shadow:none}
+/* verdict colours (editor 2026-12-02): the page's own UI palette — loved rose · fine blue · wrong orange. Filled = recorded by the
+   studio; outlined + tinted = sent, being recorded; a pick not sent yet is outlined only */
+.rate button.r-loved{--rc:#d6336c}.rate button.r-fine{--rc:#2f6fe4}.rate button.r-wrong{--rc:#e8590c}
+.rate button.on.rec{background:var(--rc);color:#fff;box-shadow:0 0 0 2px var(--rc)}
+.rate button.on.sent{background:color-mix(in srgb,var(--rc) 14%,#fff);color:var(--rc);box-shadow:0 0 0 2px var(--rc)}
+.rate button.on.pick,.rate button.on.bad{background:#fff;color:var(--rc);box-shadow:0 0 0 2px var(--rc)}
+.rstat{margin-top:8px;font-size:13px;font-weight:600;padding:8px 11px;border-radius:10px;line-height:1.35}
+.rstat.r-loved{--rc:#d6336c}.rstat.r-fine{--rc:#2f6fe4}.rstat.r-wrong{--rc:#e8590c}
+.rstat.rec{background:color-mix(in srgb,var(--rc) 12%,#fff);color:var(--rc)}
+.rstat.sent{background:#fff;color:var(--rc);box-shadow:0 0 0 1px color-mix(in srgb,var(--rc) 40%,#fff)}
+.rstat.bad{background:#fff1f0;color:var(--loss)}
+.rstat .rw{font-weight:500;color:var(--sub);margin-top:3px}
+.rstat .pulse{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--rc);margin-right:7px;vertical-align:middle;animation:livepulse 1.4s ease-in-out infinite}.rate button .ic{display:block;font-size:18px;line-height:1.1}
 .rwhy{margin-top:8px}.rwhy textarea{min-height:56px}.rwhy .acts{margin-top:8px}
 .copts{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}.copts h4{margin:0 0 8px;font-size:14px;font-weight:650}
 .copts .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.copt{border:0;padding:0;background:none;font:inherit;text-align:left;color:var(--ink)}
