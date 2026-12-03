@@ -494,9 +494,10 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
     <!-- Pre & Post Market: market now, the pre-market and post-market posts, each with its artwork from Saved Artwork -->
     <section data-pane="today">
       <div class="card" id="usageCard">
-        <div class="switch"><div><h2>Claude usage left</h2><p class="hint" id="usageHint" style="margin:0">—</p></div>
+        <div class="switch"><div><h2>Provider usage</h2><p class="hint" id="usageHint" style="margin:0">—</p></div>
           <button class="btn ghost small" id="usageGo" type="button">Refresh</button></div>
         <div id="usageList"><div class="empty">Loading…</div></div>
+        <div id="externalUsage"></div>
         <div class="msg" id="usageMsg"></div>
       </div>
       <div class="card" id="calCard">

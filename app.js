@@ -607,13 +607,42 @@ const ist = iso => { const d = new Date(iso), t = d.toLocaleString('en-IN', { ti
   return day === today ? t : `${day}, ${t}` };
 const inT = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : m < 2880 ? `in ${Math.floor(m / 60)} h ${m % 60} min` : `in ${Math.round(m / 1440)} days` };
 let usageAt = 0, lastUsage = null;
+async function usageSnapshot(branch) {
+  const repo = cfg().repo;
+  const ref = await api(`/repos/${repo}/git/ref/heads/${branch}?t=${Date.now()}`);
+  return JSON.parse(utf8b64((await api(`/repos/${repo}/contents/usage.json?ref=${ref.object.sha}`)).content));
+}
+async function loadExternalUsage() {
+  const providers = [['usage-codex', 'Codex'], ['usage-deepseek', 'DeepSeek']];
+  const readings = await Promise.allSettled(providers.map(([branch]) => usageSnapshot(branch)));
+  $('externalUsage').innerHTML = readings.map((reading, index) => {
+    const provider = providers[index][1];
+    const usage = reading.status === 'fulfilled' ? reading.value : null;
+    const checked = usage?.updated && Number.isFinite(Date.parse(usage.updated)) ? ` · checked ${ist(usage.updated)} IST` : '';
+    const stale = checked && Date.now() - Date.parse(usage.updated) > 4 * 3600000 ? ' · stale' : '';
+    let detail = reading.status === 'rejected' && reading.reason?.status === 404
+      ? 'Waiting for first reading' : 'Usage unavailable';
+    if (provider === 'DeepSeek' && usage?.balance) {
+      detail = `${esc(usage.balance.currency)} ${esc(usage.balance.total)} remaining`;
+    }
+    if (provider === 'Codex' && Array.isArray(usage?.windows) && usage.windows.length) {
+      detail = usage.windows.map(w => {
+        const left = Math.max(0, Math.min(100, Number(w.left)));
+        if (w.left == null || !Number.isFinite(left)) return '';
+        const window = Number(w.minutes) === 300 ? '5-hour' : Number(w.minutes) === 10080 ? 'Weekly' : w.minutes ? `${Number(w.minutes)}-min` : 'Plan';
+        const reset = w.resets_at && Number.isFinite(Date.parse(w.resets_at)) ? ` · refills ${inT(w.resets_at)} · ${ist(w.resets_at)}` : '';
+        return `${window} ${left}% left${reset}`;
+      }).filter(Boolean).join('<br>') || detail;
+    }
+    return `<div class="ua"><div class="h"><span>${provider}</span></div><div class="hint">${detail}${checked}${stale}</div></div>`;
+  }).join('');
+}
 async function loadUsage(force) {
   if (!cfg().tok || (!force && Date.now() - usageAt < 60000)) return; usageAt = Date.now();
+  const external = loadExternalUsage();
   let u;
-  try {                                                  // read the usage branch at its newest commit: a branch-name read can be a minute stale
-    const ref = await api(`/repos/${cfg().repo}/git/ref/heads/usage?t=${Date.now()}`);
-    u = JSON.parse(utf8b64((await api(`/repos/${cfg().repo}/contents/usage.json?ref=${ref.object.sha}`)).content)) }
-  catch (e) { $('usageList').innerHTML = `<div class="empty">${e.status === 404 ? 'No reading yet — tap Refresh (takes about a minute).' : esc(e.message || 'Could not read usage.')}</div>`; return }
+  try { u = await usageSnapshot('usage') }
+  catch (e) { $('usageList').innerHTML = `<div class="empty">${e.status === 404 ? 'No reading yet — tap Refresh (takes about a minute).' : esc(e.message || 'Could not read usage.')}</div>`; return external }
   lastUsage = u.updated;
   $('usageHint').textContent = `checked ${ist(u.updated)} IST · ${dur(mins(u.updated))} ago`;
   const bar = (name, w) => { if (!w || w.left == null) return '';
@@ -623,6 +652,7 @@ async function loadUsage(force) {
     ? bar('5-hour', a.session) + bar('Weekly', a.weekly)
     : `<div class="ub"><span></span><span class="r" style="grid-column:1/4">${a.limited_until ? `At its limit — free again ${inT(a.limited_until)} · ${ist(a.limited_until)}` : 'Check the token in GitHub Secrets.'}</span></div>`}</div>`).join('') || '<div class="empty">No Claude token secrets found.</div>';
   usageAvg();
+  return external;
 }
 // average session cost per kind of backend run, last 20 of each (studio/usage-runs.jsonl, one line per run — editor 2026-11-30)
 const KINDNAME = { premarket: 'Pre-market', postmarket: 'Post-market', midday: 'Midday deep dive', evening: 'Evening deep dive', menu: 'Deep-dive menu', carousel: 'Carousel', poster: 'Poster', reel: 'Reel', revise: 'Fix', top5: 'Top 5', study: 'Study', continue: 'Continued chat run', resume: 'Resume', rate: 'Rate' };
@@ -634,14 +664,14 @@ async function usageAvg() {
   catch { el.innerHTML = ''; return }
   const by = {}; for (const r of rows) (by[r.kind] = by[r.kind] || []).push(r.session_pct);
   const out = Object.entries(by).map(([k, v]) => { v = v.slice(-20); return [k, v.reduce((a, b) => a + b, 0) / v.length, v.length] }).sort((a, b) => b[1] - a[1]);
-  el.innerHTML = out.length ? `<b style="color:var(--ink)">Average per run</b> (% of a 5-hour session)<br>${out.map(([k, a, n]) => `${esc(KINDNAME[k] || k)} <b style="color:var(--ink)">${Math.round(a)}%</b> <span>(${n})</span>`).join(' · ')}` : '';
+  el.innerHTML = out.length ? `<b style="color:var(--ink)">Claude average per run</b> (% of a 5-hour session)<br>${out.map(([k, a, n]) => `${esc(KINDNAME[k] || k)} <b style="color:var(--ink)">${Math.round(a)}%</b> <span>(${n})</span>`).join(' · ')}` : '';
 }
 let usageBusy = false;
 $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … doesn't take a response" — show every step, never sit silent
   if (usageBusy) return;
   const b = $('usageGo'); usageBusy = true; b.disabled = true; b.textContent = 'Checking…';
   const done = (kind, html) => { usageBusy = false; b.disabled = false; b.textContent = 'Refresh'; if (html) msg('usageMsg', kind, html); else clearMsg('usageMsg') };
-  msg('usageMsg', 'info', 'Asking GitHub to check both accounts…');
+  msg('usageMsg', 'info', 'Asking GitHub to refresh usage…');
   try {
     await api(`/repos/${cfg().repo}/dispatches`, { method: 'POST', body: JSON.stringify({ event_type: 'usage-refresh' }) });
   } catch (e) {
