@@ -1880,7 +1880,7 @@ function closeArtSheet() { $('artSheet').classList.add('hide'); document.body.st
 $('artGrid').addEventListener('click', e => { const x = e.target.closest('[data-apick]'); if (x && artSheetSlot) pickRunArt(artSheetSlot, x.dataset.apick) });
 $('artSheetClose').onclick = closeArtSheet;
 document.addEventListener('click', e => { const x = e.target.closest('[data-choose]'); if (x) openArtSheet(x.dataset.choose) });
-async function buildRun(slot, btn, provider) {       // editor 2026-11-27: build any of the four posts now, with an optional news link + note + cover art
+async function buildRun(slot, btn) {       // editor 2026-11-27: build any of the four posts now, with an optional news link + note + cover art
   const R = ART_RUNS()[slot], el = { premarket: 'pm', postmarket: 'po', midday: 'ddMid', evening: 'ddEve' }[slot];
   const link = (($(el + 'Link') || {}).value || '').trim(), note = (($(el + 'BNote') || {}).value || '').trim();
   if (link && !/^https?:\/\/\S+\.\S+/.test(link)) return msg(R.msg, 'err', 'That link doesn’t look like a web address.');
@@ -1888,7 +1888,7 @@ async function buildRun(slot, btn, provider) {       // editor 2026-11-27: build
   try {
     const slug = DD[slot] ? ddSlug(slot) : `${slot}-${istDay()}`;     // deep dives never overwrite the day's first one
     const brief = [link && `Editor's story link: ${link}`, note].filter(Boolean).join('\n');
-    const bf = buildFile(slug, slot, brief, { ...(link ? { link } : {}), ...(provider ? { provider } : {}) });
+    const bf = buildFile(slug, slot, brief, link ? { link } : {});
     await commitFiles([bf], `rm-inbox: build ${slug} now${link ? ' (with a link)' : ''}`);
     planPaths = (planPaths || []).concat(bf.path);                  // a second tap before the next refresh gets its own slug
     msg(R.msg, 'ok', 'Building on GitHub now (about 30–60 minutes) — follow it in the bar at the top; it lands in <b>Studio</b>.'); pollLive(2500);
@@ -1898,7 +1898,6 @@ async function buildRun(slot, btn, provider) {       // editor 2026-11-27: build
 }
 $('pmBuild').onclick = () => buildRun('premarket', $('pmBuild'));
 $('poBuild').onclick = () => buildRun('postmarket', $('poBuild'));
-$('poBuildCombined').onclick = () => buildRun('postmarket', $('poBuildCombined'), 'codex-deepseek');
 document.addEventListener('click', e => { const b = e.target.closest('[data-runbuild]'); if (b) buildRun(b.dataset.runbuild, b) });
 
 // ---------- deep dives (editor 2026-11-27, Finance_Repo studio/schedule/DEEPDIVE.md) ----------
