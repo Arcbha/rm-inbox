@@ -606,7 +606,7 @@ const ist = iso => { const d = new Date(iso), t = d.toLocaleString('en-IN', { ti
   const day = d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }), today = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
   return day === today ? t : `${day}, ${t}` };
 const inT = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : m < 2880 ? `in ${Math.floor(m / 60)} h ${m % 60} min` : `in ${Math.round(m / 1440)} days` };
-let usageAt = 0, lastUsage = null;
+let usageAt = 0, lastUsage = null, lastDeepSeekUsage = null;
 async function usageSnapshot(branch) {
   const repo = cfg().repo;
   const ref = await api(`/repos/${repo}/git/ref/heads/${branch}?t=${Date.now()}`);
@@ -618,6 +618,7 @@ async function loadExternalUsage() {
   $('externalUsage').innerHTML = readings.map((reading, index) => {
     const provider = providers[index][1];
     const usage = reading.status === 'fulfilled' ? reading.value : null;
+    if (provider === 'DeepSeek' && usage?.updated) lastDeepSeekUsage = usage.updated;
     const checked = usage?.updated && Number.isFinite(Date.parse(usage.updated)) ? ` · checked ${ist(usage.updated)} IST` : '';
     const stale = checked && Date.now() - Date.parse(usage.updated) > 4 * 3600000 ? ' · stale' : '';
     let detail = reading.status === 'rejected' && reading.reason?.status === 404
@@ -683,7 +684,10 @@ $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … d
     const secs = Math.round((Date.now() - t0) / 1000);
     msg('usageMsg', 'info', `Checking… ${secs}s (usually 20–40s)`);
     try { await loadUsage(true) } catch {}
-    if (Date.parse(lastUsage || 0) > t0 - 5000) return done('ok', 'Updated just now.') || setTimeout(() => clearMsg('usageMsg'), 4000);
+    if ([lastUsage, lastDeepSeekUsage].every(updated => Date.parse(updated || 0) > t0 - 5000)) {
+      done('ok', 'Claude and DeepSeek refreshed. Codex shows its latest snapshot.');
+      return setTimeout(() => clearMsg('usageMsg'), 4000);
+    }
     if (Date.now() - t0 > 150000) return done('err', 'No new reading yet — GitHub may be slow. It will show here by itself; tap Refresh again in a minute.');
     setTimeout(tick, 8000);
   };
