@@ -612,6 +612,15 @@ async function usageSnapshot(branch) {
   const ref = await api(`/repos/${repo}/git/ref/heads/${branch}?t=${Date.now()}`);
   return JSON.parse(utf8b64((await api(`/repos/${repo}/contents/usage.json?ref=${ref.object.sha}`)).content));
 }
+function usageBar(name, window, value, note) {
+  if (window?.left == null || !Number.isFinite(Number(window.left))) return '';
+  const left = Math.max(0, Math.min(100, Number(window.left)));
+  const color = left <= 15 ? 'low' : left <= 40 ? 'mid' : '';
+  const reset = window.resets_at;
+  const caption = reset && Number.isFinite(Date.parse(reset)) ? `refills ${inT(reset)} · ${ist(reset)}` : note;
+  return `<div class="ub"><span>${esc(name)}</span><span class="bar"><i class="${color}" style="width:${left}%"></i></span><b>${esc(value ?? `${left}% left`)}</b>${caption ? `<span></span><span class="r">${esc(caption)}</span>` : ''}</div>`;
+}
+const DEEPSEEK_TRIAL_BUDGET_USD = 5;
 async function loadExternalUsage() {
   const providers = [['usage-codex', 'Codex'], ['usage-deepseek', 'DeepSeek']];
   const readings = await Promise.allSettled(providers.map(([branch]) => usageSnapshot(branch)));
@@ -619,23 +628,30 @@ async function loadExternalUsage() {
     const provider = providers[index][1];
     const usage = reading.status === 'fulfilled' ? reading.value : null;
     if (provider === 'DeepSeek' && usage?.updated) lastDeepSeekUsage = usage.updated;
-    const checked = usage?.updated && Number.isFinite(Date.parse(usage.updated)) ? ` · checked ${ist(usage.updated)} IST` : '';
+    const checked = usage?.updated && Number.isFinite(Date.parse(usage.updated)) ? `checked ${ist(usage.updated)} IST` : '';
     const stale = checked && Date.now() - Date.parse(usage.updated) > 4 * 3600000 ? ' · stale' : '';
-    let detail = reading.status === 'rejected' && reading.reason?.status === 404
+    const unavailable = reading.status === 'rejected' && reading.reason?.status === 404
       ? 'Waiting for first reading' : 'Usage unavailable';
+    let bars = '';
     if (provider === 'DeepSeek' && usage?.balance) {
-      detail = `${esc(usage.balance.currency)} ${esc(usage.balance.total)} remaining`;
+      const { currency, total } = usage.balance;
+      const amount = total == null || total === '' ? NaN : Number(total);
+      if (currency === 'USD' && Number.isFinite(amount)) {
+        const left = Math.round(1000 * amount / DEEPSEEK_TRIAL_BUDGET_USD) / 10;
+        bars = usageBar('Balance', { left }, `$${amount.toFixed(2)} left`, `of $${DEEPSEEK_TRIAL_BUDGET_USD} trial budget`);
+      } else {
+        bars = `<div class="hint">${esc(currency)} ${esc(total)} remaining</div>`;
+      }
     }
-    if (provider === 'Codex' && Array.isArray(usage?.windows) && usage.windows.length) {
-      detail = usage.windows.map(w => {
-        const left = Math.max(0, Math.min(100, Number(w.left)));
-        if (w.left == null || !Number.isFinite(left)) return '';
-        const window = Number(w.minutes) === 300 ? '5-hour' : Number(w.minutes) === 10080 ? 'Weekly' : w.minutes ? `${Number(w.minutes)}-min` : 'Plan';
-        const reset = w.resets_at && Number.isFinite(Date.parse(w.resets_at)) ? ` · refills ${inT(w.resets_at)} · ${ist(w.resets_at)}` : '';
-        return `${window} ${left}% left${reset}`;
-      }).filter(Boolean).join('<br>') || detail;
+    if (provider === 'Codex' && Array.isArray(usage?.windows)) {
+      bars = usage.windows.map(window => {
+        const minutes = Number(window.minutes);
+        const name = minutes === 300 ? '5-hour' : minutes === 10080 ? 'Weekly' : minutes > 0 ? `${minutes}-min` : 'Plan';
+        return usageBar(name, window);
+      }).join('');
     }
-    return `<div class="ua"><div class="h"><span>${provider}</span></div><div class="hint">${detail}${checked}${stale}</div></div>`;
+    const time = checked ? `<div class="hint">${checked}${stale}</div>` : '';
+    return `<div class="ua"><div class="h"><span>${provider}</span></div>${bars || `<div class="hint">${unavailable}</div>`}${time}</div>`;
   }).join('');
 }
 async function loadUsage(force) {
@@ -646,11 +662,8 @@ async function loadUsage(force) {
   catch (e) { $('usageList').innerHTML = `<div class="empty">${e.status === 404 ? 'No reading yet — tap Refresh (takes about a minute).' : esc(e.message || 'Could not read usage.')}</div>`; return external }
   lastUsage = u.updated;
   $('usageHint').textContent = `checked ${ist(u.updated)} IST · ${dur(mins(u.updated))} ago`;
-  const bar = (name, w) => { if (!w || w.left == null) return '';
-    const c = w.left <= 15 ? 'low' : w.left <= 40 ? 'mid' : '';
-    return `<div class="ub"><span>${name}</span><span class="bar"><i class="${c}" style="width:${w.left}%"></i></span><b>${w.left}% left</b>${w.resets_at ? `<span></span><span class="r">refills ${inT(w.resets_at)} · ${ist(w.resets_at)}</span>` : ''}</div>` };
   $('usageList').innerHTML = (u.accounts || []).slice().sort((x, y) => ACCT_ORDER.indexOf(x.label) - ACCT_ORDER.indexOf(y.label)).map(a => `<div class="ua"><div class="h"><span>${esc(ACCT[a.label] || a.label)}</span>${a.ok ? '' : '<span style="color:var(--loss)">couldn\'t read</span>'}</div>${a.ok
-    ? bar('5-hour', a.session) + bar('Weekly', a.weekly)
+    ? usageBar('5-hour', a.session) + usageBar('Weekly', a.weekly)
     : `<div class="ub"><span></span><span class="r" style="grid-column:1/4">${a.limited_until ? `At its limit — free again ${inT(a.limited_until)} · ${ist(a.limited_until)}` : 'Check the token in GitHub Secrets.'}</span></div>`}</div>`).join('') || '<div class="empty">No Claude token secrets found.</div>';
   usageAvg();
   return external;
