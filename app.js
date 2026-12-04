@@ -697,7 +697,7 @@ const PRIMARY_MODELS = Object.keys(ANALYTICS_MODELS).slice(0, 5);
 const metricNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const tokenNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
 const analyticsDay = 86400000, analyticsOffset = 330 * 60000; // IST has no daylight saving
-let analyticsRuns = [], analyticsLoad = 0;
+let analyticsRuns = [], analyticsLoad = 0, analyticsTimer = 0;
 function analyticsPeriod(offset, now = Date.now()) {
   const end = Math.floor((now + analyticsOffset) / analyticsDay) * analyticsDay - analyticsOffset + (1 - offset) * analyticsDay;
   return [end - 7 * analyticsDay, end];
@@ -762,16 +762,29 @@ function renderAnalytics() {
     ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key))).join('')}</dl>` : '<p class="hint analytics-help">No model readings for this post.</p>'}
     </article>`).join('');
 }
-async function loadAnalytics() {
+// A build that is still running reports what it has used so far in live.json (the `live` branch, pushed every 40 s):
+// shown as a running post, replaced by the ledger entry when the run finishes (editor 2026-12-04).
+async function liveAnalyticsRuns() {
+  try {
+    const { repo } = cfg();
+    const live = await api(`/repos/${repo}/contents/live.json?ref=live`).then(r => JSON.parse(utf8b64(r.content)));
+    return (live.runs || []).filter(run => run.status === 'running' && Array.isArray(run.measurements) && run.measurements.length)
+      .map(run => ({ at: run.started || live.updated, slug: run.slug, title: run.slug, kind: run.kind === 'reel' ? 'reel' : 'carousel',
+        status: 'running', measurements: run.measurements }));
+  } catch { return [] }
+}
+async function loadAnalytics(quiet) {
   const serial = ++analyticsLoad;
   const refresh = $('analyticsRefresh');
+  clearTimeout(analyticsTimer);
   refresh.disabled = true;
-  $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
+  if (quiet !== true) $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
   try {
-    const ledger = JSON.parse(await fileText('studio/carousel-usage.json'));
+    const [ledger, running] = await Promise.all([fileText('studio/carousel-usage.json').then(JSON.parse), liveAnalyticsRuns()]);
     if (serial !== analyticsLoad) return;
-    analyticsRuns = Object.values(ledger.runs || {});
+    analyticsRuns = [...Object.values(ledger.runs || {}), ...running];
     renderAnalytics();
+    if (running.length) analyticsTimer = setTimeout(() => { if (store.get('rm.sub.studio') === 'analytics') loadAnalytics(true) }, 40000);
   } catch (error) {
     if (serial !== analyticsLoad) return;
     analyticsRuns = [];
@@ -783,7 +796,7 @@ async function loadAnalytics() {
 }
 $('analyticsPeriod').onchange = renderAnalytics;
 $('analyticsFormat').onchange = renderAnalytics;
-$('analyticsRefresh').onclick = loadAnalytics;
+$('analyticsRefresh').onclick = () => loadAnalytics();
 $('openAnalytics').onclick = () => { store.set('rm.sub.studio', 'analytics'); showTab('studio'); window.scrollTo(0, 0) };
 
 let usageBusy = false;
