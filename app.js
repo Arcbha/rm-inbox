@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-04c';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-04d';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -1504,12 +1504,12 @@ const coverOptsHtml = (c, ci) => { const o = c.coverOptions; if (!o || !o.option
     <span class="k">${esc(x.id.toUpperCase())} · ${esc(KIND_LABEL[x.kind] || x.kind || x.id)}${x.id === o.chosen ? ` <span class="pk">Studio's pick</span>` : ''}${tick(x)}</span>
     <div class="strip">${[x.src, ...(x.slides || [])].map(s => `<div class="im" data-cimg="${esc(s)}"></div>`).join('')}</div></button>`).join('')}</div>
     <div class="idea" id="coIdea${ci}">${esc((o.options.find(x => x.id === cur) || {}).title || '')}${o.why && cur === o.chosen ? ' — ' + esc(o.why) : ''}</div>
-    <div class="acts hide" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this option</button></div>
+    <div class="acts${picked ? ' hide' : ''}" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this option</button></div>
     <div id="coPick${ci}">${pickedLine(o, c.slug)}</div></div>`;
   return `<div class="copts"><h4>Cover options</h4><div class="row">${o.options.map(x => `<button type="button" class="copt${x.id === cur ? ' sel' : ''}" data-copt="${ci}:${esc(x.id)}">
     <div class="im" data-cimg="${esc(x.src)}"></div><span class="k">${esc(KIND_LABEL[x.kind] || x.kind || x.id)}${tick(x)}</span><span class="pk">${x.id === o.chosen ? "Studio's pick" : '&nbsp;'}</span></button>`).join('')}</div>
     <div class="idea" id="coIdea${ci}">${esc((o.options.find(x => x.id === cur) || {}).title || '')}${o.why && cur === o.chosen ? ' — ' + esc(o.why) : ''}</div>
-    <div class="acts hide" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this cover</button></div>
+    <div class="acts${picked ? ' hide' : ''}" id="coUse${ci}"><button class="btn primary small" type="button" data-cuse="${ci}" style="flex:1">Use this cover</button></div>
     <div id="coPick${ci}">${pickedLine(o, c.slug)}</div></div>` };
 let coSel = {};
 document.addEventListener('click', async e => {
@@ -1531,8 +1531,8 @@ document.addEventListener('click', async e => {
     coSel['c' + ci] = id; document.querySelectorAll(`[data-copt^="${ci}:"]`).forEach(b => b.classList.toggle('sel', b === co));
     $('coIdea' + ci).textContent = [x.title, x.idea, x.beats ? 'Beyond the reference: ' + x.beats : ''].filter(Boolean).join(' — ');
     const pk = o.editor_pick || (myPick(cars[ci].slug) || {}).id;
-    $('coUse' + ci).classList.toggle('hide', id === pk || (!pk && id === o.chosen && !(x.slides || []).length)); return }
-  if (cu) { const ci = +cu.dataset.cuse, c = cars[ci], id = coSel['c' + ci]; if (!id) return;
+    $('coUse' + ci).classList.toggle('hide', id === pk); return }   // covers-only options (2026-12-04): the studio's pick needs its button too
+  if (cu) { const ci = +cu.dataset.cuse, c = cars[ci], id = coSel['c' + ci] || (c.coverOptions || {}).chosen; if (!id) return;
     cu.disabled = true;
     try { await commitFiles([buildFile(c.slug, 'revise', `Cover option ${id}`)], `rm-inbox: cover option ${id} for ${c.slug}`);
       store.set('rm.copick.' + c.slug, JSON.stringify({ id, at: new Date().toISOString() }));
