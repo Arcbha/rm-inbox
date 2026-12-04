@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-04a';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-04b';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -606,7 +606,7 @@ const ist = iso => { const d = new Date(iso), t = d.toLocaleString('en-IN', { ti
   const day = d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }), today = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
   return day === today ? t : `${day}, ${t}` };
 const inT = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : m < 2880 ? `in ${Math.floor(m / 60)} h ${m % 60} min` : `in ${Math.round(m / 1440)} days` };
-let usageAt = 0, lastUsage = null, lastDeepSeekUsage = null;
+let usageAt = 0, lastUsage = null, lastCodexUsage = null, lastDeepSeekUsage = null;
 async function usageSnapshot(branch) {
   const repo = cfg().repo;
   const ref = await api(`/repos/${repo}/git/ref/heads/${branch}?t=${Date.now()}`);
@@ -620,16 +620,11 @@ function usageBar(name, window, value, note) {
   const caption = reset && Number.isFinite(Date.parse(reset)) ? `refills ${inT(reset)} · ${ist(reset)}` : note;
   return `<div class="ub"><span>${esc(name)}</span><span class="bar"><i class="${color}" style="width:${left}%"></i></span><b>${esc(value ?? `${left}% left`)}</b>${caption ? `<span></span><span class="r">${esc(caption)}</span>` : ''}</div>`;
 }
-function codexUsageBar(name, window, checkedAt, now = Date.now()) {
+function codexUsageBar(name, window) {
   const reset = Date.parse(window.resets_at);
-  const checked = Date.parse(checkedAt);
-  const expired = Number.isFinite(reset) && reset <= now;
-  const stale = !Number.isFinite(checked) || now - checked > 4 * 3600000;
-  if (expired || stale) {
-    const note = expired ? 'Reset time passed · waiting for a new reading' : 'Waiting for a current reading';
-    return `<div class="ub ub-unavailable"><span>${esc(name)}</span><span class="r">${note}</span></div>`;
-  }
-  return usageBar(name, window, undefined, 'Next reset time unavailable');
+  if (Number.isFinite(reset) && reset > Date.now()) return usageBar(name, window);
+  return usageBar(name, { ...window, resets_at: null }, undefined,
+    Number.isFinite(reset) ? 'Reset time passed' : 'Reset time unavailable');
 }
 const DEEPSEEK_TRIAL_BUDGET_USD = 5;
 async function loadExternalUsage() {
@@ -639,6 +634,7 @@ async function loadExternalUsage() {
     const provider = providers[index][1];
     const usage = reading.status === 'fulfilled' ? reading.value : null;
     if (provider === 'DeepSeek' && usage?.updated) lastDeepSeekUsage = usage.updated;
+    if (provider === 'Codex' && usage?.windows?.length) lastCodexUsage = usage.updated;
     const checked = usage?.updated && Number.isFinite(Date.parse(usage.updated)) ? `checked ${ist(usage.updated)} IST` : '';
     const stale = checked && Date.now() - Date.parse(usage.updated) > 4 * 3600000 ? ' · stale' : '';
     const unavailable = reading.status === 'rejected' && reading.reason?.status === 404
@@ -658,10 +654,11 @@ async function loadExternalUsage() {
       bars = usage.windows.map(window => {
         const minutes = Number(window.minutes);
         const name = minutes === 300 ? '5-hour' : minutes === 10080 ? 'Weekly' : minutes > 0 ? `${minutes}-min` : 'Plan';
-        return codexUsageBar(name, window, usage.updated);
+        return codexUsageBar(name, window);
       }).join('');
     }
-    const time = checked ? `<div class="hint">${checked}${stale}</div>` : '';
+    const reported = provider === 'Codex' && (stale || usage?.windows?.some(window => Date.parse(window.resets_at) <= Date.now()));
+    const time = checked ? `<div class="hint">${reported ? checked.replace('checked', 'last reported') : checked + stale}</div>` : '';
     return `<div class="ua"><div class="h"><span>${provider}</span></div>${bars || `<div class="hint">${unavailable}</div>`}${time}</div>`;
   }).join('');
 }
@@ -795,22 +792,27 @@ $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … d
   const b = $('usageGo'); usageBusy = true; b.disabled = true; b.textContent = 'Checking…';
   const done = (kind, html) => { usageBusy = false; b.disabled = false; b.textContent = 'Refresh'; if (html) msg('usageMsg', kind, html); else clearMsg('usageMsg') };
   msg('usageMsg', 'info', 'Asking GitHub to refresh usage…');
+  const t0 = Date.now();
   try {
     await api(`/repos/${cfg().repo}/dispatches`, { method: 'POST', body: JSON.stringify({ event_type: 'usage-refresh' }) });
   } catch (e) {
     return done('err', e.status === 403 || e.status === 404 ? 'Your GitHub token needs "Contents: Read and write" on Finance_Repo to refresh — it also updates by itself every 3 hours.' : esc(e.message || 'Could not start the check.'));
   }
-  const t0 = Date.now();
   msg('usageMsg', 'info', 'Checking… 0s (usually 20–40s)');
   const tick = async () => {
     const secs = Math.round((Date.now() - t0) / 1000);
     msg('usageMsg', 'info', `Checking… ${secs}s (usually 20–40s)`);
     try { await loadUsage(true) } catch {}
-    if ([lastUsage, lastDeepSeekUsage].every(updated => Date.parse(updated || 0) > t0 - 5000)) {
-      done('ok', 'Claude and DeepSeek refreshed. Codex normally updates during Studio builds.');
+    const refreshed = updated => updated && Date.parse(updated) >= t0;
+    if ([lastUsage, lastCodexUsage, lastDeepSeekUsage].every(refreshed)) {
+      done('ok', 'Usage refreshed.');
       return setTimeout(() => clearMsg('usageMsg'), 4000);
     }
-    if (Date.now() - t0 > 150000) return done('err', 'No new reading yet — GitHub may be slow. It will show here by itself; tap Refresh again in a minute.');
+    if (Date.now() - t0 > 150000) {
+      const waiting = [['Claude', lastUsage], ['Codex', lastCodexUsage], ['DeepSeek', lastDeepSeekUsage]]
+        .filter(([, updated]) => !refreshed(updated)).map(([name]) => name).join(', ');
+      return done('info', `Still waiting for a new reading from ${waiting}.`);
+    }
     setTimeout(tick, 8000);
   };
   setTimeout(tick, 12000);
