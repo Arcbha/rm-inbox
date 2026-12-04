@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-01a';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-03a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -597,7 +597,7 @@ $('forget').onclick = () => { if (armTap($('forget'), 'Tap again to forget')) { 
 let statusTimer = null;
 const TITLE = { today: 'Pre & Post Market', add: 'Newsroom', saved: 'Artwork', studio: 'Studio', learn: 'Learning center', more: 'More' };
 const OLDTAB = { refs: 'learn', news: 'add', plan: 'today', library: 'more', status: 'more' };
-const SUBS = { add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes'], more: ['notes', 'library', 'mine', 'status', 'rules', 'playbook', 'strategy', 'checks'] };
+const SUBS = { studio: ['posts', 'analytics'], add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes'], more: ['notes', 'library', 'mine', 'status', 'rules', 'playbook', 'strategy', 'checks'] };
 const subOf = g => { const v = store.get('rm.sub.' + g); return SUBS[g].includes(v) ? v : SUBS[g][0] };
 // ---------- Claude usage left (editor 2026-11-27: "I want to know usage left only … and when it refreshes back") ----------
 // Finance_Repo's usage Action (every 3 h, after every build, and on Refresh) writes usage.json on the `usage` branch:
@@ -680,6 +680,104 @@ async function usageAvg() {
   const out = Object.entries(by).map(([k, v]) => { v = v.slice(-20); return [k, v.reduce((a, b) => a + b, 0) / v.length, v.length] }).sort((a, b) => b[1] - a[1]);
   el.innerHTML = out.length ? `<b style="color:var(--ink)">Claude average per run</b> (% of a 5-hour session)<br>${out.map(([k, a, n]) => `${esc(KINDNAME[k] || k)} <b style="color:var(--ink)">${Math.round(a)}%</b> <span>(${n})</span>`).join(' · ')}` : '';
 }
+// ---------- Studio post analytics ----------
+const ANALYTICS_MODELS = {
+  opus: 'Opus', astra: 'Astra', sol: 'Sol', sonnet: 'Sonnet', deepseek: 'DeepSeek',
+  haiku: 'Haiku', 'claude-other': 'Claude unallocated', 'codex-other': 'Codex unallocated',
+};
+const PRIMARY_MODELS = Object.keys(ANALYTICS_MODELS).slice(0, 5);
+const metricNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+const tokenNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
+const analyticsDay = 86400000, analyticsOffset = 330 * 60000; // IST has no daylight saving
+let analyticsRuns = [], analyticsLoad = 0;
+function analyticsPeriod(offset, now = Date.now()) {
+  const end = Math.floor((now + analyticsOffset) / analyticsDay) * analyticsDay - analyticsOffset + (1 - offset) * analyticsDay;
+  return [end - 7 * analyticsDay, end];
+}
+function postAnalytics(runs, [from, to], format) {
+  const posts = new Map();
+  for (const run of runs) {
+    const at = Date.parse(run.at);
+    if (!(at >= from && at < to) || (format !== 'all' && run.kind !== format)) continue;
+    if (!posts.has(run.slug)) posts.set(run.slug, { ...run, at, count: 0, measurements: [] });
+    const post = posts.get(run.slug);
+    if (at >= post.at) Object.assign(post, { at, title: run.title, status: run.status });
+    post.count++;
+    post.measurements.push(...run.measurements);
+  }
+  return [...posts.values()].sort((a, b) => b.at - a.at);
+}
+function analyticsMetric(rows, key) {
+  const applicable = rows.filter(row => row.model === key);
+  const values = applicable.map(row => row.session_pct).filter(Number.isFinite);
+  const tokens = applicable.map(row => row.tokens).filter(Number.isFinite);
+  const sum = list => list.reduce((a, b) => a + b, 0);
+  const spend = new Map();
+  for (const row of applicable) if (Number.isFinite(row.spend) && row.currency) {
+    spend.set(row.currency, (spend.get(row.currency) || 0) + row.spend);
+  }
+  return { used: !!applicable.length, session: values.length ? sum(values) : null, tokens: tokens.length ? sum(tokens) : null,
+    spend, partial: (key === 'deepseek' ? applicable.filter(row => Number.isFinite(row.spend)).length : values.length) < applicable.length,
+    allocated: applicable.some(row => row.allocated) };
+}
+function analyticsTile(key, metric, average) {
+  const percent = n => `${n > 0 && n < .01 ? '<0.01' : metricNumber.format(n)}%`;
+  const money = ([currency, amount]) => `${currency === 'USD' ? '$' : currency + ' '}${amount.toFixed(2)}`;
+  const value = !metric.used ? '—' : key === 'deepseek'
+    ? (metric.spend.size ? [...metric.spend].map(money).join(' + ') : 'Unavailable')
+    : metric.session == null ? 'Unavailable' : (metric.allocated ? '≈' : '') + percent(metric.session);
+  const notes = [];
+  if (average != null) notes.push(`${percent(average)} avg / measured post`);
+  if (metric.tokens != null) notes.push(`${tokenNumber.format(metric.tokens)} tokens`);
+  if (metric.partial && (metric.session != null || metric.spend.size)) notes.push('Partial reading');
+  return `<div class="analytics-metric"><dt>${ANALYTICS_MODELS[key]}</dt><dd${metric.used ? '' : ' aria-label="No recorded usage"'}>${esc(value)}</dd>${notes.length ? `<small>${esc(notes.join(' · '))}</small>` : ''}</div>`;
+}
+function analyticsKeys(rows) {
+  return [...PRIMARY_MODELS, ...['haiku', 'claude-other', 'codex-other'].filter(key => rows.some(row => row.model === key))];
+}
+function renderAnalytics() {
+  const period = analyticsPeriod(Number($('analyticsPeriod').value));
+  const date = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+  $('analyticsDates').textContent = `${date.formatRange(period[0], period[1] - 1)} · IST`;
+  const posts = postAnalytics(analyticsRuns, period, $('analyticsFormat').value);
+  const runs = posts.reduce((total, post) => total + post.count, 0);
+  const rows = posts.flatMap(post => post.measurements);
+  const summary = $('analyticsSummary');
+  summary.innerHTML = posts.length ? `<p class="hint analytics-help">${posts.length} tracked ${posts.length === 1 ? 'post' : 'posts'} · ${runs} ${runs === 1 ? 'build' : 'builds'}</p>
+    <dl class="analytics-metrics">${analyticsKeys(rows).map(key => {
+      const metric = analyticsMetric(rows, key);
+      const measured = posts.filter(post => analyticsMetric(post.measurements, key).session != null).length;
+      return analyticsTile(key, metric, measured ? metric.session / measured : null);
+    }).join('')}</dl>` : '<div class="empty">No tracked builds in this period.</div>';
+  $('analyticsPosts').innerHTML = posts.map(post => `<article class="card analytics-post">
+    <h3>${esc(post.title || post.slug)}</h3><p class="hint">${esc(date.format(post.at))} · ${post.count} ${post.count === 1 ? 'build' : 'builds'}${post.status && post.status !== 'done' ? ` · ${esc(post.status)}` : ''}</p>
+    ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key))).join('')}</dl>` : '<p class="hint analytics-help">No model readings for this post.</p>'}
+    </article>`).join('');
+}
+async function loadAnalytics() {
+  const serial = ++analyticsLoad;
+  const refresh = $('analyticsRefresh');
+  refresh.disabled = true;
+  $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const ledger = JSON.parse(await fileText('studio/carousel-usage.json'));
+    if (serial !== analyticsLoad) return;
+    analyticsRuns = Object.values(ledger.runs || {});
+    renderAnalytics();
+  } catch (error) {
+    if (serial !== analyticsLoad) return;
+    analyticsRuns = [];
+    $('analyticsSummary').innerHTML = `<div class="empty">${error.status === 404 ? 'Usage tracking is waiting for its first build.' : esc(error.message || 'Could not read analytics.')}</div>`;
+    $('analyticsPosts').innerHTML = '';
+  } finally {
+    if (serial === analyticsLoad) refresh.disabled = false;
+  }
+}
+$('analyticsPeriod').onchange = renderAnalytics;
+$('analyticsFormat').onchange = renderAnalytics;
+$('analyticsRefresh').onclick = loadAnalytics;
+$('openAnalytics').onclick = () => { store.set('rm.sub.studio', 'analytics'); showTab('studio'); window.scrollTo(0, 0) };
+
 let usageBusy = false;
 $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … doesn't take a response" — show every step, never sit silent
   if (usageBusy) return;
@@ -715,7 +813,6 @@ function showTab(t) {
   $('pageTitle').textContent = TITLE[t]; $('pageTitle').classList.remove('hide');
   clearInterval(statusTimer);
   if (t === 'today') { loadPlan(); loadUsage() }
-  if (t === 'studio') loadReels();
   if (SUBS[t]) showSub(t, subOf(t));
 }
 // Notes: a plain textpad. Typing saves on this device at once; ~15 s after you stop (and when you leave the page) it syncs
@@ -761,12 +858,17 @@ function showSub(g, s) {
   store.set('rm.sub.' + g, s);
   const pane = document.querySelector(`[data-pane="${g}"]`);
   pane.querySelectorAll('[data-sub]').forEach(d => d.classList.toggle('hide', d.dataset.sub !== s));
-  pane.querySelectorAll(`[data-seg="${g}"] button`).forEach(b => b.classList.toggle('on', b.dataset.s === s));
+  pane.querySelectorAll(`[data-seg="${g}"] button`).forEach(b => {
+    b.classList.toggle('on', b.dataset.s === s);
+    if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', b.dataset.s === s);
+  });
   clearInterval(statusTimer);
   if (['schedule', 'news'].includes(s)) loadPlan();
   if (s === 'bookmarks') loadBookmarks();
   if (s === 'pop') loadPop();
   if (s === 'palettes') loadPal();
+  if (s === 'posts') loadReels();
+  if (s === 'analytics') loadAnalytics();
   if (s === 'notes') loadNotes();
   if (s === 'library') loadLibrary();
   if (s === 'mine') loadMyRefs();
