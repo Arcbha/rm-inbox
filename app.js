@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-04e';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-04f';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -692,8 +692,14 @@ async function usageAvg() {
 const ANALYTICS_MODELS = {
   opus: 'Opus', astra: 'Astra', sol: 'Sol', sonnet: 'Sonnet', deepseek: 'DeepSeek',
   haiku: 'Haiku', 'claude-other': 'Claude unallocated', 'codex-other': 'Codex unallocated',
+  'codex-account': 'Codex 5-hour quota', 'codex-model-unknown': 'Codex tokens (model unknown)',
 };
-const PRIMARY_MODELS = Object.keys(ANALYTICS_MODELS).slice(0, 5);
+const PRIMARY_MODELS = ['codex-account', 'sol', 'opus', 'astra', 'sonnet', 'deepseek'];
+const CODEX_TOKEN_MODELS = new Set(['sol', 'astra', 'codex-model-unknown']);
+const ANALYTICS_PHASES = { 'first-build': 'First build', 'cover-selection': 'Cover selection',
+  revision: 'Revision', continuation: 'Continuation', rating: 'Rating' };
+const QUOTA_READING = { pending: 'Awaiting final reading', unavailable: 'Quota unavailable',
+  'window-reset': 'Quota window reset', 'quota-increased': 'Remaining quota increased' };
 const metricNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const tokenNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
 const analyticsDay = 86400000, analyticsOffset = 330 * 60000; // IST has no daylight saving
@@ -707,15 +713,16 @@ function postAnalytics(runs, [from, to], format) {
   for (const run of runs) {
     const at = Date.parse(run.at);
     if (!(at >= from && at < to) || (format !== 'all' && run.kind !== format)) continue;
-    if (!posts.has(run.slug)) posts.set(run.slug, { ...run, at, count: 0, measurements: [] });
+    if (!posts.has(run.slug)) posts.set(run.slug, { ...run, at, count: 0, measurements: [], attempts: [] });
     const post = posts.get(run.slug);
     if (at >= post.at) Object.assign(post, { at, title: run.title, status: run.status });
     post.count++;
     post.measurements.push(...run.measurements);
+    post.attempts.push(run);
   }
   return [...posts.values()].sort((a, b) => b.at - a.at);
 }
-function analyticsMetric(rows, key) {
+function analyticsMetric(rows, key, attempts) {
   const applicable = rows.filter(row => row.model === key);
   const values = applicable.map(row => row.session_pct).filter(Number.isFinite);
   const tokens = applicable.map(row => row.tokens).filter(Number.isFinite);
@@ -724,24 +731,50 @@ function analyticsMetric(rows, key) {
   for (const row of applicable) if (Number.isFinite(row.spend) && row.currency) {
     spend.set(row.currency, (spend.get(row.currency) || 0) + row.spend);
   }
+  const measured = key === 'codex-account' ? applicable.filter(row => row.reading === 'measured').length : values.length;
   return { used: !!applicable.length, session: values.length ? sum(values) : null, tokens: tokens.length ? sum(tokens) : null,
-    spend, partial: (key === 'deepseek' ? applicable.filter(row => Number.isFinite(row.spend)).length : values.length) < applicable.length,
-    allocated: applicable.some(row => row.allocated) };
+    spend, partial: (key === 'deepseek' ? applicable.filter(row => Number.isFinite(row.spend)).length : measured) < applicable.length,
+    allocated: applicable.some(row => row.allocated), tokensPartial: applicable.some(row => row.tokens_partial),
+    measured, attempts, reading: applicable.length === 1 ? applicable[0].reading : null };
 }
+const analyticsPercent = n => `${n > 0 && n < .01 ? '<0.01' : metricNumber.format(n)}%`;
 function analyticsTile(key, metric, average) {
-  const percent = n => `${n > 0 && n < .01 ? '<0.01' : metricNumber.format(n)}%`;
   const money = ([currency, amount]) => `${currency === 'USD' ? '$' : currency + ' '}${amount.toFixed(2)}`;
-  const value = !metric.used ? '—' : key === 'deepseek'
-    ? (metric.spend.size ? [...metric.spend].map(money).join(' + ') : 'Unavailable')
-    : metric.session == null ? 'Unavailable' : (metric.allocated ? '≈' : '') + percent(metric.session);
+  const session = metric.session == null ? 'Unavailable' : (metric.allocated ? '≈' : '') + analyticsPercent(metric.session);
+  let value = metric.used ? session : '—';
   const notes = [];
-  if (average != null) notes.push(`${percent(average)} avg / measured post`);
-  if (metric.tokens != null) notes.push(`${tokenNumber.format(metric.tokens)} tokens`);
-  if (metric.partial && (metric.session != null || metric.spend.size)) notes.push('Partial reading');
-  return `<div class="analytics-metric"><dt>${ANALYTICS_MODELS[key]}</dt><dd${metric.used ? '' : ' aria-label="No recorded usage"'}>${esc(value)}</dd>${notes.length ? `<small>${esc(notes.join(' · '))}</small>` : ''}</div>`;
+  if (CODEX_TOKEN_MODELS.has(key)) {
+    value = metric.tokens == null ? '—' : tokenNumber.format(metric.tokens) + ' tokens';
+    if (metric.tokensPartial) notes.push('Partial token capture');
+    if (metric.session != null) notes.push(`Legacy model attribution ${session}`);
+  } else if (key === 'codex-account') {
+    value = metric.session == null ? (QUOTA_READING[metric.reading] || 'Unavailable') : session;
+    notes.push(`${metric.measured}/${metric.attempts} attempts measured`);
+    if (average != null) notes.push(`${analyticsPercent(average)} avg / fully measured post`);
+  } else {
+    if (average != null) notes.push(`${analyticsPercent(average)} avg / measured post`);
+    if (key === 'deepseek' && metric.used) value = metric.spend.size ? [...metric.spend].map(money).join(' + ') : 'Unavailable';
+    if (metric.tokens != null) notes.push(`${tokenNumber.format(metric.tokens)} tokens`);
+    if (metric.allocated) notes.push('Estimated split');
+    if (metric.partial && (metric.session != null || metric.spend.size)) notes.push('Partial reading');
+  }
+  return `<div class="analytics-metric"><dt>${ANALYTICS_MODELS[key]}</dt><dd>${esc(value)}</dd>${notes.length ? `<small>${esc(notes.join(' · '))}</small>` : ''}</div>`;
 }
 function analyticsKeys(rows) {
-  return [...PRIMARY_MODELS, ...['haiku', 'claude-other', 'codex-other'].filter(key => rows.some(row => row.model === key))];
+  return [...PRIMARY_MODELS, ...['haiku', 'claude-other', 'codex-other', 'codex-model-unknown']
+    .filter(key => rows.some(row => row.model === key))];
+}
+function analyticsAttempts(post) {
+  const items = post.attempts.filter(attempt => attempt.phase);
+  if (!items.length) return '';
+  return `<details class="analytics-help"><summary>Usage by build attempt</summary><ul>${items.map(attempt => {
+    const quota = attempt.measurements.find(row => row.model === 'codex-account');
+    const sol = analyticsMetric(attempt.measurements, 'sol', 1);
+    const budget = quota?.reading === 'measured' ? `Codex quota ${analyticsPercent(quota.session_pct)}`
+      : QUOTA_READING[quota?.reading] || 'Quota unavailable';
+    const tokens = sol.tokens == null ? '' : ` · Sol ${tokenNumber.format(sol.tokens)} tokens${sol.tokensPartial ? ' (partial)' : ''}`;
+    return `<li>${esc(ANALYTICS_PHASES[attempt.phase] || attempt.phase)} · ${esc(budget + tokens)}</li>`;
+  }).join('')}</ul></details>`;
 }
 function renderAnalytics() {
   const period = analyticsPeriod(Number($('analyticsPeriod').value));
@@ -753,14 +786,22 @@ function renderAnalytics() {
   const summary = $('analyticsSummary');
   summary.innerHTML = posts.length ? `<p class="hint analytics-help">${posts.length} tracked ${posts.length === 1 ? 'post' : 'posts'} · ${runs} ${runs === 1 ? 'build' : 'builds'}</p>
     <dl class="analytics-metrics">${analyticsKeys(rows).map(key => {
-      const metric = analyticsMetric(rows, key);
-      const measured = posts.filter(post => analyticsMetric(post.measurements, key).session != null).length;
-      return analyticsTile(key, metric, measured ? metric.session / measured : null);
+      const metric = analyticsMetric(rows, key, runs);
+      let average = null;
+      if (key === 'codex-account') {
+        const complete = posts.map(post => analyticsMetric(post.measurements, key, post.count))
+          .filter(post => post.measured === post.attempts);
+        if (complete.length) average = complete.reduce((sum, post) => sum + post.session, 0) / complete.length;
+      } else if (!CODEX_TOKEN_MODELS.has(key) && metric.session != null) {
+        const measured = posts.filter(post => analyticsMetric(post.measurements, key, post.count).session != null).length;
+        if (measured) average = metric.session / measured;
+      }
+      return analyticsTile(key, metric, average);
     }).join('')}</dl>` : '<div class="empty">No tracked builds in this period.</div>';
   $('analyticsPosts').innerHTML = posts.map(post => `<article class="card analytics-post">
     <h3>${esc(post.title || post.slug)}</h3><p class="hint">${esc(date.format(post.at))} · ${post.count} ${post.count === 1 ? 'build' : 'builds'}${post.status && post.status !== 'done' ? ` · ${esc(post.status)}` : ''}</p>
-    ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key))).join('')}</dl>` : '<p class="hint analytics-help">No model readings for this post.</p>'}
-    </article>`).join('');
+    ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key, post.count))).join('')}</dl>` : '<p class="hint analytics-help">No model readings for this post.</p>'}
+    ${analyticsAttempts(post)}</article>`).join('');
 }
 // A build that is still running reports what it has used so far in live.json (the `live` branch, pushed every 40 s):
 // shown as a running post, replaced by the ledger entry when the run finishes (editor 2026-12-04).
@@ -770,7 +811,7 @@ async function liveAnalyticsRuns() {
     const live = await api(`/repos/${repo}/contents/live.json?ref=live`).then(r => JSON.parse(utf8b64(r.content)));
     return (live.runs || []).filter(run => run.status === 'running' && Array.isArray(run.measurements) && run.measurements.length)
       .map(run => ({ at: run.started || live.updated, slug: run.slug, title: run.slug, kind: run.kind === 'reel' ? 'reel' : 'carousel',
-        status: 'running', measurements: run.measurements }));
+        id: `${run.id}:${run.attempt || 1}`, phase: run.phase, status: 'running', measurements: run.measurements }));
   } catch { return [] }
 }
 async function loadAnalytics(quiet) {
@@ -782,7 +823,8 @@ async function loadAnalytics(quiet) {
   try {
     const [ledger, running] = await Promise.all([fileText('studio/carousel-usage.json').then(JSON.parse), liveAnalyticsRuns()]);
     if (serial !== analyticsLoad) return;
-    analyticsRuns = [...Object.values(ledger.runs || {}), ...running];
+    const finished = ledger.runs || {};
+    analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
     renderAnalytics();
     if (running.length) analyticsTimer = setTimeout(() => { if (store.get('rm.sub.studio') === 'analytics') loadAnalytics(true) }, 40000);
   } catch (error) {
