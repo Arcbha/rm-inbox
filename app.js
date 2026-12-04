@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-03a';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-04a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -620,6 +620,17 @@ function usageBar(name, window, value, note) {
   const caption = reset && Number.isFinite(Date.parse(reset)) ? `refills ${inT(reset)} · ${ist(reset)}` : note;
   return `<div class="ub"><span>${esc(name)}</span><span class="bar"><i class="${color}" style="width:${left}%"></i></span><b>${esc(value ?? `${left}% left`)}</b>${caption ? `<span></span><span class="r">${esc(caption)}</span>` : ''}</div>`;
 }
+function codexUsageBar(name, window, checkedAt, now = Date.now()) {
+  const reset = Date.parse(window.resets_at);
+  const checked = Date.parse(checkedAt);
+  const expired = Number.isFinite(reset) && reset <= now;
+  const stale = !Number.isFinite(checked) || now - checked > 4 * 3600000;
+  if (expired || stale) {
+    const note = expired ? 'Reset time passed · waiting for a new reading' : 'Waiting for a current reading';
+    return `<div class="ub ub-unavailable"><span>${esc(name)}</span><span class="r">${note}</span></div>`;
+  }
+  return usageBar(name, window, undefined, 'Next reset time unavailable');
+}
 const DEEPSEEK_TRIAL_BUDGET_USD = 5;
 async function loadExternalUsage() {
   const providers = [['usage-codex', 'Codex'], ['usage-deepseek', 'DeepSeek']];
@@ -647,7 +658,7 @@ async function loadExternalUsage() {
       bars = usage.windows.map(window => {
         const minutes = Number(window.minutes);
         const name = minutes === 300 ? '5-hour' : minutes === 10080 ? 'Weekly' : minutes > 0 ? `${minutes}-min` : 'Plan';
-        return usageBar(name, window);
+        return codexUsageBar(name, window, usage.updated);
       }).join('');
     }
     const time = checked ? `<div class="hint">${checked}${stale}</div>` : '';
@@ -796,7 +807,7 @@ $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … d
     msg('usageMsg', 'info', `Checking… ${secs}s (usually 20–40s)`);
     try { await loadUsage(true) } catch {}
     if ([lastUsage, lastDeepSeekUsage].every(updated => Date.parse(updated || 0) > t0 - 5000)) {
-      done('ok', 'Claude and DeepSeek refreshed. Codex shows its latest snapshot.');
+      done('ok', 'Claude and DeepSeek refreshed. Codex normally updates during Studio builds.');
       return setTimeout(() => clearMsg('usageMsg'), 4000);
     }
     if (Date.now() - t0 > 150000) return done('err', 'No new reading yet — GitHub may be slow. It will show here by itself; tap Refresh again in a minute.');
@@ -805,6 +816,12 @@ $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … d
   setTimeout(tick, 12000);
   const sec = setInterval(() => { if (!usageBusy) return clearInterval(sec); const el = $('usageMsg'); if (/^Checking… \d+s/.test(el.textContent)) el.textContent = el.textContent.replace(/\d+s/, Math.round((Date.now() - t0) / 1000) + 's') }, 1000);
 };
+function refreshVisibleUsage() {
+  if (!document.hidden && !usageBusy && store.get(K.tab) === 'today') loadUsage();
+}
+document.addEventListener('visibilitychange', refreshVisibleUsage);
+setInterval(refreshVisibleUsage, 60000);
+
 function showTab(t) {
   t = OLDTAB[t] || t; if (!TITLE[t]) t = 'today';
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
