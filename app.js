@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-04b';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-04c';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -2142,7 +2142,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-ddbuild]'); if (b) { const [ed, id] = b.dataset.ddbuild.split(':'); return ddChoose(ed, id) }
   const k = e.target.closest('[data-ddskip]'); if (k) ddChoose(k.dataset.ddskip, '');
 });
-// "Top 5 now": a request file → Finance_Repo's market-now Action runs Claude Code → news/morning/<date>/brief-<HHMM>.json
+// "Top 5 now": a request file → Finance_Repo's market-now Action runs Codex Sol → news/morning/<date>/brief-<HHMM>.json
 let nowTimer = null, nowBrief = null;
 async function loadNow(paths) {
   clearTimeout(nowTimer);
@@ -2152,7 +2152,7 @@ async function loadNow(paths) {
   $('nowGo').disabled = !!busy; $('nowGo').textContent = busy ? 'Working…' : 'Top 5 now';
   if (busy) {
     const mins = Math.max(0, Math.round((Date.now() - Date.parse(last.added)) / 60000));
-    msg('nowMsg', 'info', last.status === 'running' ? `Claude is reading the news… (${mins} min so far, about 3 in all)` : `Waiting for GitHub to start the run… (${mins} min)${mins > 4 ? ' — taking long: check the market-now run in GitHub → Actions' : ''}`);
+    msg('nowMsg', 'info', last.status === 'running' ? `Sol is reading the news… (${mins} min so far, about 3 in all)` : `Waiting for GitHub to start the run… (${mins} min)${mins > 4 ? ' — taking long: check the market-now run in GitHub → Actions' : ''}`);
     if (store.get(K.tab) === 'today') nowTimer = setTimeout(loadPlan, 15000);
   } else if (last && last.status === 'failed') msg('nowMsg', 'err', esc(last.error || 'The run failed.'));
   else clearMsg('nowMsg');
@@ -2880,14 +2880,14 @@ async function deletePal(btn, id) {       // removes the upload folder; the engi
   } catch (e) { btn.disabled = false; msg('palListMsg', 'err', esc(e.message)) }
 }
 
-// ---------- Chat with Claude (editor 2026-12-01) ----------
+// ---------- Chat (editor 2026-12-01; runs on Codex Sol since 2026-12-04) ----------
 // "I want chat box with claude inside the app … send the chat to the 2 accounts basis smart selection … ask it to edit a post in
 // Studio, change the app, save a pop-culture reference … if it is difficult use a better model."
 // The page is static, so a message is a file: studio/chat/<thread>/m-<id>.json (+ pictures next to it). Finance_Repo's chat Action
 // answers it (engine/chat.py: the account chosen by engine/accounts.py rank(), the model by difficulty) and writes the reply into
 // the same file and thread.json, which this reads. The page only ever creates message files. Contract: Finance_Repo studio/chat/README.md.
 const CHAT = 'studio/chat';
-const CHAT_MODE_HINT = { auto: 'Claude picks the model by how hard the ask is', fast: 'Fast: never above Sonnet', deep: 'Deep: starts on Opus' };
+const CHAT_MODE_HINT = { auto: 'Sol thinks as hard as the ask needs', fast: 'Fast: medium effort at most', deep: 'Deep: starts at high effort' };
 const chat = { thread: '', server: [], local: [], timer: 0, tick: 0, shots: [], past: false, sending: false, unseen: 0 };
 const chatMode = () => { const v = store.get('rm.chatMode'); return ['auto', 'fast', 'deep'].includes(v) ? v : 'auto' };
 const newThread = () => 't-' + istStamp();
@@ -2948,7 +2948,7 @@ function chatDraw() {
   const list = $('chatList'), ms = chatMsgs();
   const near = list.scrollHeight - list.scrollTop - list.clientHeight < 140;
   if (!ms.length) {
-    list.innerHTML = `<div class="cempty"><b style="color:var(--ink)">Ask Claude anything about the studio.</b><br>It can edit a post in Studio, save a pop-culture idea, or change this app — and it uses whichever of the two Claude accounts has usage to spare.<div class="cq">${CHAT_START.map((q, i) => `<button type="button" data-q="${i}">${esc(q[0])}<small>${esc(q[1])}</small></button>`).join('')}</div></div>`;
+    list.innerHTML = `<div class="cempty"><b style="color:var(--ink)">Ask anything about the studio.</b><br>It can edit a post in Studio, save a pop-culture idea, or change this app — and it runs on Codex Sol.<div class="cq">${CHAT_START.map((q, i) => `<button type="button" data-q="${i}">${esc(q[0])}<small>${esc(q[1])}</small></button>`).join('')}</div></div>`;
     chatFabState(); return;
   }
   list.innerHTML = ms.map(m => {
@@ -2956,7 +2956,7 @@ function chatDraw() {
     let ai;
     if (m.status === 'pending' || m.status === 'running' || m.status === 'sending') {
       const secs = m.started ? Math.max(0, Math.round((Date.now() - Date.parse(m.started)) / 1000)) : 0;
-      ai = `<div class="b ai"><div class="wait"><i></i><i></i><i></i><span data-since="${esc(m.started || '')}">${m.status === 'sending' ? 'Sending…' : m.status === 'running' ? `Claude is working… ${secs}s` : 'Queued — GitHub starts it in about a minute'}</span></div></div>`;
+      ai = `<div class="b ai"><div class="wait"><i></i><i></i><i></i><span data-since="${esc(m.started || '')}">${m.status === 'sending' ? 'Sending…' : m.status === 'running' ? `Sol is working… ${secs}s` : 'Queued — GitHub starts it in about a minute'}</span></div></div>`;
     } else {
       const paras = String(m.reply || '').split(/\n{2,}/).map(p => `<p>${mdInline(p).replace(/\n/g, '<br>')}</p>`).join('');
       const retry = m.status === 'failed' || m.status === 'limited' ? `<div class="acts"><button class="retry" type="button" data-retry="${esc(m.id)}">Retry${m.retry_at ? ` (accounts free again ${esc(ist(m.retry_at))})` : ''}</button></div>` : '';
@@ -3039,7 +3039,7 @@ $('chatList').onclick = e => {
   const g = e.target.closest('[data-go]'); if (g) { const [tab, sub] = g.dataset.go.split(':'); chatClose(); if (sub) store.set('rm.sub.' + tab, sub); showTab(tab); window.scrollTo({ top: 0 }); return }
   const r = e.target.closest('[data-retry]'); if (r) { const m = chatMsgs().find(x => x.id === r.dataset.retry); if (m) chatSend(m.text, m.images || [], m.id) }
 };
-setInterval(() => { document.querySelectorAll('#chatList [data-since]').forEach(el => { const s = el.dataset.since; if (s) el.textContent = `Claude is working… ${Math.max(0, Math.round((Date.now() - Date.parse(s)) / 1000))}s` }) }, 1000);
+setInterval(() => { document.querySelectorAll('#chatList [data-since]').forEach(el => { const s = el.dataset.since; if (s) el.textContent = `Sol is working… ${Math.max(0, Math.round((Date.now() - Date.parse(s)) / 1000))}s` }) }, 1000);
 let fabY = 0;       // the chat button tucks away while you scroll down and returns when you scroll up (it never sits on a button you are about to tap)
 window.addEventListener('scroll', () => { const y = window.scrollY, f = $('chatFab'); f.classList.toggle('away', y > fabY + 6 && y > 120); if (y < fabY - 6 || y <= 120) f.classList.remove('away'); fabY = y }, { passive: true });
 if (window.visualViewport) { visualViewport.addEventListener('resize', chatViewport); visualViewport.addEventListener('scroll', chatViewport) }
