@@ -148,6 +148,8 @@ async function scanChatJobs() {
 }
 const mins = iso => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
 const dur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+const durS = iso => { const t = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000)); if (!(t >= 0)) return '';
+  return t < 3600 ? `${Math.floor(t / 60)}m ${String(t % 60).padStart(2, '0')}s` : `${Math.floor(t / 3600)}h ${String(Math.floor(t / 60) % 60).padStart(2, '0')}m` };
 async function dirList(path) {
   const { repo, branch } = cfg();
   return api(`/repos/${repo}/contents/${path}?ref=${encodeURIComponent(branch)}`).catch(e => { if (e.status === 404) return []; throw e });
@@ -178,7 +180,7 @@ async function loadLive() {
       const L = live[name];
       const st = ['pending', 'limited'].includes(m.status) && L && L.status === 'running' && mins(lv.updated) < 5 ? 'running' : (m.status || 'pending');
       const age = mins(m.finished || m.added);
-      if ((st === 'done' && age > 90) || (st === 'failed' && age > 720) || st === 'running' && !L && age > 180) { if (age < 7 * 1440) hist.push({ st, name, m }); continue }
+      if ((st === 'done' && age > 720) || (st === 'failed' && age > 720) || st === 'running' && !L && age > 180) { if (age < 7 * 1440) hist.push({ st, name, m }); continue }
       rows.push({ st, name, m, L });
     }
     if (Date.now() - chatScan > 120000) { chatScan = Date.now(); chatJobs = await scanChatJobs().catch(() => chatJobs) }
@@ -190,54 +192,82 @@ async function loadLive() {
       if (!blocked.some(x => x.m.id === j.id)) blocked.push({ m: j, chatOnly: true });
     }
     drawLive(rows, blocked, lv, hist);
+    refreshRates(); loadRatings();               // ratings recorded by the studio (studio/rated.json) colour each post's verdict
     if (rows.some(r => ['running', 'pending'].includes(r.st))) next = 20000;
   } catch (e) { /* the bar stays as it was; the next poll retries */ }
   liveBusy = false;
   pollLive(document.visibilityState === 'visible' ? next : 300000);
 }
+// The live bar (editor 2026-12-02: "The notification bar should be sequential … For you which is pending only and then sequentially
+// with time … ready should also show the latest post only … needs to be active bar and not text pushed and stays there"):
+// · For you = only what still waits on the editor (needs you · failed · paused), newest first; an answered question, or a failure a
+//   newer run of the same post has replaced, leaves it at once.
+// · Live = what is building now (ticking timer, stage, progress), then waiting, then the LATEST ready post only; older runs → Earlier.
+// · The bar rotates through those (one line every ~3.5 s) and its timers tick every second between polls.
+const fam = s => String(s || '').replace(/-(v\d+|fix|rate|\d)$/, '');
+let tickT = null, rotT = null, rotI = 0;
 function drawLive(rows, blocked, lv, hist = []) {
-  const by = s => rows.filter(r => r.st === s);
-  const run = by('running'), wait = by('pending'), lim = by('limited'), bad = by('failed'), done = by('done');
-  const any = rows.length + blocked.length;
+  const at = r => r.m.finished || r.m.started || r.m.added || '';
+  const newest = (a, b) => at(b).localeCompare(at(a));
+  // an answer this phone (or any) sent: a resume request for that job, newer than the question
+  const answers = rows.filter(r => r.m.kind === 'resume');
+  const answered = j => answers.find(r => r.m.slug === j.m.id && (r.m.added || '') >= (j.m.updated || ''));
+  const ask = blocked.filter(j => !answered(j)).sort((a, b) => (b.m.updated || '').localeCompare(a.m.updated || ''));
+  // a failure is pending only until a newer run of the same post starts or lands
+  const later = r => rows.some(x => x !== r && fam(x.m.slug) === fam(r.m.slug) && ['running', 'pending', 'done', 'limited', 'retry'].includes(x.st) && (x.m.added || '') > (r.m.added || ''));
+  const bad = rows.filter(r => r.st === 'failed' && !later(r)).sort(newest);
+  for (const r of rows.filter(r => r.st === 'failed' && later(r))) hist.push({ ...r, st: 'replaced' });
+  const lim = rows.filter(r => r.st === 'limited' || r.st === 'retry').sort(newest);
+  const run = rows.filter(r => r.st === 'running').sort(newest), wait = rows.filter(r => r.st === 'pending').sort(newest);
+  const done = rows.filter(r => r.st === 'done').sort(newest);
+  const ready = done.find(r => !['rate', 'resume'].includes(r.m.kind)) || null;     // the latest post only (editor 2026-12-02)
+  for (const r of done) if (r !== ready) hist.push(r);
+  const forYou = [...ask.map(j => ({ t: 'ask', j, when: j.m.updated || '' })), ...bad.map(r => ({ t: 'bad', r, when: at(r) })), ...lim.map(r => ({ t: 'lim', r, when: at(r) }))]
+    .sort((a, b) => b.when.localeCompare(a.when));
+  const any = forYou.length + run.length + wait.length + (ready ? 1 : 0);
   $('live').classList.toggle('hide', !any);
-  const nBadge = blocked.length + lim.length + bad.length;          // what wants a look: needs you · paused · failed
+  const nBadge = forYou.length;
   $('bell').classList.remove('hide'); $('bellN').textContent = nBadge; $('bellN').classList.toggle('hide', !nBadge);
+  const since = iso => `<span class="tick" data-since="${esc(iso || '')}">${dur(mins(iso))}</span>`;
+  const clock = iso => `<span class="tick" data-clock="${esc(iso || '')}">${durS(iso)}</span>`;     // running: ticks in seconds
+  const pct = L => { const m = String((L && L.progress) || '').match(/(\d+)\s*\/\s*(\d+)/); return m && +m[2] ? Math.min(100, Math.round(100 * m[1] / m[2])) : null };
+  // --- the bar: one line per live thing, rotating
+  const slides = [];
+  for (const r of run) { const L = r.L || {};
+    slides.push({ d: 'run', p: pct(L), h: `<b>Building</b> <span>${esc(r.m.slug)}${L.agent ? ` · ${esc(L.agent)}` : ''}${L.stage ? ` · ${esc(L.stage)}` : ''}${L.progress ? ` ${esc(L.progress)}` : ''} · ${clock(L.started || r.m.started || r.m.added)}</span>` }) }
+  for (const r of answers.filter(r => ['pending', 'running'].includes(r.st))) slides.push({ d: 'run', h: `<b>Answer sent</b> <span>${esc(r.m.slug)} · ${r.st === 'running' ? 'continuing now' : 'waiting for GitHub to start'}</span>` });
+  for (const x of forYou) slides.push(x.t === 'ask' ? { d: 'wait', h: `<b>Needs you</b> <span>${x.j.chatOnly ? 'check the Claude app · ' : ''}${esc(x.j.m.id)} · ${since(x.when)} ago</span>` }
+    : x.t === 'bad' ? { d: 'err', h: `<b>Failed</b> <span>${esc(x.r.m.slug)} · ${since(x.when)} ago</span>` }
+    : { d: 'wait', h: `<b>Paused</b> <span>${esc(x.r.m.slug)} · continues by itself</span>` });
+  for (const r of wait.filter(r => r.m.kind !== 'resume')) slides.push({ d: 'wait', h: `<b>Starting</b> <span>${esc(KIND_WORD[r.m.kind] || r.m.kind)} · ${esc(r.m.slug)} · queued ${since(r.m.added)} ago</span>` });
+  if (ready) slides.push({ d: 'ok', h: `<b>Ready</b> <span>${esc(ready.m.slug)} — in Studio · ${since(ready.m.finished)} ago</span>` });
+  drawBar(slides, forYou.length);
   if (!any) { $('liveList').innerHTML = `<div class="nempty">Nothing needs you right now.</div>${histHtml(hist)}`; return }
-  const lead = run[0], dot = run.length ? 'run' : blocked.length || lim.length || wait.length ? 'wait' : bad.length ? 'err' : 'ok';
-  const what = r => `${esc(r.m.slug)}${r.L && r.L.agent ? ` · ${esc(r.L.agent)}` : ''}${r.L && r.L.stage ? ` · ${esc(r.L.stage)}` : ''}${r.L && r.L.progress ? ` ${esc(r.L.progress)}` : ''}`;
-  const sum = lead ? `<b>Building</b> <span>${what(lead)} · ${dur(mins((lead.L && lead.L.started) || lead.m.added))}</span>`
-    : blocked.length ? `<b>Needs you</b> <span>${blocked[0].chatOnly ? 'check the Claude app · ' : ''}${esc(blocked[0].m.id)}</span>`
-    : lim.length ? `<b>Paused</b> <span>usage limit — continues by itself</span>`
-    : wait.length ? `<b>Starting</b> <span>${esc(wait[0].m.slug)}</span>`
-    : bad.length ? `<b>Failed</b> <span>${esc(bad[0].m.slug)}</span>` : `<b>Ready</b> <span>${esc(done[0].m.slug)} — in Studio</span>`;
-  const more = run.length + wait.length + lim.length + blocked.length - 1;
-  $('liveSum').innerHTML = `<span class="dot ${dot}"></span><span class="t">${sum}${more > 0 ? ` <span>· +${more} more</span>` : ''}</span><span class="chev">›</span>`;
   const title = r => `${esc(KIND_WORD[r.m.kind] || r.m.kind)} · ${esc(r.m.slug)}`;
-  const row = (d, h, sub, extra = '', at = '') => `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${h}</div>${sub ? `<div class="d">${sub}</div>` : ''}${at ? `<div class="tm">${esc(whenIST(at))}</div>` : ''}${extra}</div></div>`;
-  const out = [], sec = t => out.push(`<div class="nsec">${t}</div>`);
-  if (blocked.length) sec('Needs you');
-  for (const j of blocked) {
-    const open = `<a class="btn ${j.chatOnly ? 'primary' : 'ghost'} small" href="${esc(j.m.session_url || 'https://claude.ai/code')}" target="_blank" rel="noopener">Open the chat ↗</a>`;
-    out.push(j.chatOnly
-      ? row('wait', `Needs you in the Claude app · ${esc(j.m.id)}`, `${esc(j.m.blocked || 'waiting on you')}<br>This run is in a Claude chat — answer it there.`, `<div class="row2">${open}</div>`)
-      : row('wait', `Needs you · ${esc(j.m.id)}`, esc(j.m.blocked || 'waiting on you'),
-        `<details class="ctx" data-ctx="${esc(j.m.id)}" data-ctxpath="${esc(j.m.context || '')}"><summary>See what it picked</summary><div class="ctxb">Loading…</div></details><div class="row2"><input placeholder="Your answer" data-ans-in="${esc(j.m.id)}"><button class="btn primary small" data-ans="${esc(j.m.id)}">Send</button>${j.m.where === 'chat' && j.m.session_url ? open : ''}</div>`));
+  const row = (d, h, sub, extra = '', when = '') => `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${h}</div>${sub ? `<div class="d">${sub}</div>` : ''}${when ? `<div class="tm">${esc(whenIST(when))}</div>` : ''}${extra}</div></div>`;
+  const out = [], sec = (t, n) => out.push(`<div class="nsec">${t}${n ? ` <span class="nn">${n}</span>` : ''}</div>`);
+  if (forYou.length) sec('For you', forYou.length);
+  for (const x of forYou) {
+    if (x.t === 'ask') { const j = x.j;
+      const open = `<a class="btn ${j.chatOnly ? 'primary' : 'ghost'} small" href="${esc(j.m.session_url || 'https://claude.ai/code')}" target="_blank" rel="noopener">Open the chat ↗</a>`;
+      out.push(j.chatOnly
+        ? row('wait', `Needs you in the Claude app · ${esc(j.m.id)}`, `${esc(j.m.blocked || 'waiting on you')}<br>This run is in a Claude chat — answer it there.`, `<div class="row2">${open}</div>`, x.when)
+        : row('wait', `Needs you · ${esc(j.m.id)}`, esc(j.m.blocked || 'waiting on you'),
+          `<details class="ctx" data-ctx="${esc(j.m.id)}" data-ctxpath="${esc(j.m.context || '')}"><summary>See what it picked</summary><div class="ctxb">Loading…</div></details><div class="row2"><input placeholder="Your answer" data-ans-in="${esc(j.m.id)}"><button class="btn primary small" data-ans="${esc(j.m.id)}">Send</button>${j.m.where === 'chat' && j.m.session_url ? open : ''}</div>`, x.when));
+    } else if (x.t === 'bad') out.push(row('err', `Failed · ${title(x.r)}`, esc(x.r.m.error || 'failed'),
+      `<div class="row2"><button class="btn ghost small" data-retry="${esc(x.r.name)}">Retry</button></div>`, x.when));
+    else out.push(row('wait', `Paused · ${title(x.r)}`, esc(x.r.m.error || 'paused at a usage limit — continues by itself'), '', x.when));
   }
-  if (run.length || wait.length) sec('Building');
+  if (run.length || wait.length || ready) sec('Live');
   for (const r of run) {
-    const L = r.L || {};
+    const L = r.L || {}, p = pct(L);
     out.push(row('run', title(r),
-      `${L.agent ? `<b>${esc(L.agent)}</b> · ` : ''}${esc(L.stage || 'starting')}${L.progress ? ' ' + esc(L.progress) : ''} · ${dur(mins(L.started || r.m.added))}${L.account ? ` · ${esc(ACCT[L.account] || 'account ' + L.account)}` : ''}${mins(lv.updated) > 3 ? ` · no update for ${dur(mins(lv.updated))}` : ''}`,
-      (L.trail || []).length ? `<div class="trail">${L.trail.slice(-5).map((t, i, a) => i === a.length - 1 ? `<b>${esc(t)}</b>` : esc(t)).join(' → ')}</div>` : ''));
+      `${L.agent ? `<b>${esc(L.agent)}</b> · ` : ''}${esc(L.stage || 'starting')}${L.progress ? ' ' + esc(L.progress) : ''} · ${clock(L.started || r.m.started || r.m.added)}${L.account ? ` · ${esc(ACCT[L.account] || 'account ' + L.account)}` : ''}${mins(lv.updated) > 3 ? ` · no update for ${dur(mins(lv.updated))}` : ''}`,
+      `<div class="lprog${p == null ? ' ind' : ''}"><i style="width:${p == null ? 30 : p}%"></i></div>` +
+      ((L.trail || []).length ? `<div class="trail">${L.trail.slice(-5).map((t, i, a) => i === a.length - 1 ? `<b>${esc(t)}</b>` : esc(t)).join(' → ')}</div>` : ''), L.started || r.m.started || r.m.added));
   }
-  for (const r of wait) out.push(row('wait', title(r), 'waiting for GitHub to start it', '', r.m.added));
-  if (lim.length) sec('Paused');
-  for (const r of lim) out.push(row('wait', title(r), esc(r.m.error || 'paused at a usage limit — continues by itself'), '', r.m.finished || r.m.added));
-  if (bad.length) sec('Failed');
-  for (const r of bad) out.push(row('err', title(r), esc(r.m.error || 'failed'),
-    `<div class="row2"><button class="btn ghost small" data-retry="${esc(r.name)}">Retry</button></div>`, r.m.finished || r.m.added));
-  if (done.length) sec('Ready');
-  for (const r of done) out.push(row('ok', title(r), `ready${r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''} — open Studio`, '', r.m.finished));
+  for (const r of wait) out.push(row('wait', title(r), r.m.kind === 'resume' ? 'your answer is in — waiting for GitHub to start the run' : 'waiting for GitHub to start it', '', r.m.added));
+  if (ready) out.push(row('ok', title(ready), `ready${ready.m.verdict ? ' · ' + esc(ready.m.verdict.slice(0, 80)) : ''} — open Studio`, '', ready.m.finished));
   const keep = {}; $('liveList').querySelectorAll('details.ctx[open]').forEach(x => keep[x.dataset.ctx] = 1);
   // never wipe an answer being typed (editor 2026-12-01: typed "Build it", sent, nothing happened — the 20 s redraw had emptied the box)
   const typed = {}; $('liveList').querySelectorAll('[data-ans-in]').forEach(x => { if (x.value) typed[x.dataset.ansIn] = x.value });
@@ -247,6 +277,24 @@ function drawLive(rows, blocked, lv, hist = []) {
   $('liveList').querySelectorAll('[data-ans-in]').forEach(x => { if (typed[x.dataset.ansIn]) x.value = typed[x.dataset.ansIn] });
   $('liveList').querySelectorAll('details.ctx').forEach(x => { if (keep[x.dataset.ctx]) { x.open = true; loadCtx(x) } });
 }
+// the bar itself: rotates through the live lines, a progress line under a build, timers tick each second (no network)
+function drawBar(slides, nFor) {
+  clearInterval(rotT);
+  if (!slides.length) { $('liveSum').innerHTML = ''; return }
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const show = (k, anim) => { const s = slides[k % slides.length];
+    $('liveSum').innerHTML = `<span class="dot ${s.d}"></span><span class="t"><span class="tl${anim && !reduce ? ' in' : ''}">${s.h}</span></span>`
+      + (slides.length > 1 ? `<span class="lpos">${(k % slides.length) + 1}/${slides.length}</span>` : '')
+      + (nFor ? `<span class="lfor">For you ${nFor}</span>` : '') + `<span class="chev">›</span>`
+      + (s.d === 'run' ? `<span class="lbar${s.p == null ? ' ind' : ''}"><i style="width:${s.p == null ? 30 : s.p}%"></i></span>` : '');
+    $('liveSum').classList.toggle('running', s.d === 'run'); };
+  if (rotI >= slides.length) rotI = 0;
+  show(rotI, false);
+  if (slides.length > 1) rotT = setInterval(() => { rotI = (rotI + 1) % slides.length; show(rotI, true) }, 3500);
+  if (!tickT) tickT = setInterval(() => {
+    document.querySelectorAll('[data-since]').forEach(e => { if (e.dataset.since) e.textContent = dur(mins(e.dataset.since)) });
+    document.querySelectorAll('[data-clock]').forEach(e => { if (e.dataset.clock) e.textContent = durS(e.dataset.clock) }); }, 1000);
+}
 $('artPrompt').addEventListener('click', e => {
   if (e.target.closest('button')) { try { localStorage.setItem('rm.artPromptOff', new Date().toDateString()) } catch {} $('artPrompt').classList.add('hide'); return }
   store.set('rm.sub.saved', 'bookmarks'); showTab('saved'); window.scrollTo({ top: 0 });
@@ -254,7 +302,7 @@ $('artPrompt').addEventListener('click', e => {
 // the Notifications page (editor 2026-12-01): the bell (every tab) or a tap on the live bar opens it
 function histHtml(hist) {
   if (!hist.length) return '';
-  const W = { done: ['ok', 'ready'], failed: ['err', 'failed'], limited: ['wait', 'paused'], retry: ['wait', 'retrying'] };
+  const W = { done: ['ok', 'ready'], failed: ['err', 'failed'], replaced: ['ok', 'failed, then a newer run replaced it'], limited: ['wait', 'paused'], retry: ['wait', 'retrying'] };
   return `<div class="nsec">Earlier</div>` + hist.sort((a, b) => (b.m.finished || b.m.added || '').localeCompare(a.m.finished || a.m.added || '')).map(r => {
     const [d, w] = W[r.st] || ['wait', r.st];
     return `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${esc(KIND_WORD[r.m.kind] || r.m.kind)} · ${esc(r.m.slug)}</div><div class="d">${w}${r.st === 'failed' && r.m.error ? ' — ' + esc(r.m.error.slice(0, 160)) : r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''}</div><div class="tm">${esc(whenIST(r.m.finished || r.m.added))}</div></div></div>` }).join('');
@@ -1466,10 +1514,50 @@ async function playReel(el, r) {
 // request of kind rate (note "loved — why"); the studio's /rate turns loved into studio/LOVED.md, wrong into evidence. Remembered per post.
 const RATE = [['loved', '♥', 'Loved'], ['fine', '✓', 'Fine'], ['wrong', '✕', 'Wrong']];
 const rated = slug => store.get('rm.rated.' + slug);
-const rateHtml = (slug, ci) => `<div class="rate" role="group" aria-label="Rate this post">${RATE.map(([v, ic, w]) =>
-  `<button type="button" class="${rated(slug) === v ? 'on' : ''}" data-rv="${v}" data-rci="${ci}"><span class="ic" aria-hidden="true">${ic}</span>${w}</button>`).join('')}</div>
+// Each verdict wears its own colour, and the post shows whether the studio has RECORDED it for learning (editor 2026-12-02: "the
+// Loved, Fine Wrong should be highlighted with one particular colour with the input I saved so that I know this has been pushed
+// correctly and recorded for learning"). Truth, in order: studio/rated.json (written by build_now.py when the rate run lands) →
+// the rate request's status (studio/schedule/build) → what this phone sent.
+let RATINGS = {}, ratingsAt = 0;
+async function loadRatings(force) {
+  if (!force && Date.now() - ratingsAt < 60000) return;
+  ratingsAt = Date.now();
+  RATINGS = await jsonAt('studio/rated.json').catch(() => RATINGS) || {};
+  refreshRates();
+}
+function rateState(slug) {
+  const r = (RATINGS.posts || {})[slug];
+  const req = Object.values(liveReq).map(x => x.m).filter(m => m && m.kind === 'rate' && m.slug === slug).sort((a, b) => (b.added || '').localeCompare(a.added || ''))[0];
+  const v = n => String(n || '').split(/\s|—/)[0].toLowerCase();
+  if (req && (!r || (req.added || '') > (r.at || ''))) {        // a newer tap than the recorded one
+    if (req.status === 'done') return { v: v(req.note), st: 'rec', at: req.finished, note: req.note };
+    if (req.status === 'failed') return { v: v(req.note), st: 'bad', at: req.finished, note: req.note, err: req.error };
+    return { v: v(req.note), st: 'sent', at: req.added, note: req.note };
+  }
+  if (r) return { v: r.verdict, st: 'rec', at: r.recorded || r.at, note: r.note };
+  const mine = rated(slug);
+  return mine ? { v: mine, st: 'sent', at: store.get('rm.ratedAt.' + slug) } : null;
+}
+const rateStatHtml = slug => { const x = rateState(slug); if (!x) return '';
+  const when = a => String(a).length > 10 ? whenIST(a) : fmtDate(a);
+  const w = (RATE.find(r => r[0] === x.v) || [])[2] || x.v, why = String(x.note || '').split('—').slice(1).join('—').trim();
+  return x.st === 'rec' ? `<div class="rstat rec r-${esc(x.v)}">✓ Recorded for learning · <b>${esc(w)}</b>${x.at ? ` · ${esc(when(x.at))}` : ''}${why ? `<div class="rw">“${esc(why.slice(0, 160))}”</div>` : ''}</div>`
+    : x.st === 'bad' ? `<div class="rstat bad">✕ Not recorded — the rate run failed${x.err ? `: ${esc(String(x.err).slice(0, 120))}` : ''}. Tap ${esc(w)} and Send again.</div>`
+    : `<div class="rstat sent r-${esc(x.v)}"><span class="pulse"></span>Sent · <b>${esc(w)}</b> — the studio is recording it${x.at ? ` · ${esc(when(x.at))}` : ''}</div>` };
+function refreshRates() {
+  document.querySelectorAll('[data-rslug]').forEach(g => {
+    if (g.dataset.editing) return;                       // the editor is picking a new verdict: leave it alone
+    const slug = g.dataset.rslug, x = rateState(slug);
+    g.querySelectorAll('button').forEach(b => { b.className = x && b.dataset.rv === x.v ? `on r-${b.dataset.rv} ${x.st}` : '' });
+    const st = document.querySelector(`[data-rstat="${CSS.escape(slug)}"]`); if (st) st.innerHTML = rateStatHtml(slug);
+  });
+}
+const rateHtml = (slug, ci) => { const x = rateState(slug);
+  return `<div class="rate" role="group" aria-label="Rate this post" data-rslug="${esc(slug)}">${RATE.map(([v, ic, w]) =>
+  `<button type="button" class="${x && x.v === v ? `on r-${v} ${x.st}` : ''}" data-rv="${v}" data-rci="${ci}"><span class="ic" aria-hidden="true">${ic}</span>${w}</button>`).join('')}</div>
+  <div data-rstat="${esc(slug)}">${rateStatHtml(slug)}</div>
   <div class="rwhy hide" id="rwhy${ci}"><textarea id="rwhyT${ci}" placeholder="Why? (optional) — what worked, or what didn't"></textarea>
-  <div class="acts"><button class="btn primary small" type="button" data-rsend="${ci}" style="flex:1">Send</button><button class="btn ghost small" type="button" data-rcancel="${ci}">Cancel</button></div></div>`;
+  <div class="acts"><button class="btn primary small" type="button" data-rsend="${ci}" style="flex:1">Send</button><button class="btn ghost small" type="button" data-rcancel="${ci}">Cancel</button></div></div>` };
 // Cover options (editor 2026-12-01: "easy ui for me to chose one of the options of cover art"): the poster-artist's 3 options
 // (same art · new palette · wild — COVER-PLAYBOOK §11 in Finance_Repo; older posts faithful · push · wild, studio/posters/<cover>/concepts)
 // under the post; tap one, then "Use this cover" → build-now revise "Cover option <id>"
@@ -1503,15 +1591,20 @@ document.addEventListener('click', async e => {
   const rv = e.target.closest('[data-rv]'), rs = e.target.closest('[data-rsend]'), rc = e.target.closest('[data-rcancel]');
   const co = e.target.closest('[data-copt]'), cu = e.target.closest('[data-cuse]');
   if (rv) { const ci = rv.dataset.rci; coSel['r' + ci] = rv.dataset.rv;
-    document.querySelectorAll(`[data-rci="${ci}"]`).forEach(b => b.classList.toggle('on', b === rv));
+    const g = rv.closest('[data-rslug]'); if (g) g.dataset.editing = '1';
+    document.querySelectorAll(`[data-rci="${ci}"]`).forEach(b => { b.className = b === rv ? `on r-${b.dataset.rv} pick` : '' });
     $('rwhy' + ci).classList.remove('hide'); const sb = document.querySelector(`[data-rsend="${ci}"]`); if (sb) sb.textContent = 'Send “' + (RATE.find(r => r[0] === rv.dataset.rv) || [])[2] + '”';
     return }
-  if (rc) { const ci = rc.dataset.rcancel; $('rwhy' + ci).classList.add('hide'); document.querySelectorAll(`[data-rci="${ci}"]`).forEach(b => b.classList.toggle('on', rated(cars[ci].slug) === b.dataset.rv)); return }
+  if (rc) { const ci = rc.dataset.rcancel; $('rwhy' + ci).classList.add('hide');
+    const g = document.querySelector(`[data-rci="${ci}"]`)?.closest('[data-rslug]'); if (g) delete g.dataset.editing; refreshRates(); return }
   if (rs) { const ci = +rs.dataset.rsend, c = cars[ci], v = coSel['r' + ci]; if (!v) return; const why = $('rwhyT' + ci).value.trim();
     rs.disabled = true;
     try { await commitFiles([buildFile(c.slug, 'rate', v + (why ? ' — ' + why : ''))], `rm-inbox: rate ${c.slug} ${v}`);
-      store.set('rm.rated.' + c.slug, v); $('rwhy' + ci).classList.add('hide'); $('rwhyT' + ci).value = '';
-      msg('carMsg' + ci, 'ok', `Rated ${v} — the studio learns from it.`); pollLive(2500);
+      store.set('rm.rated.' + c.slug, v); store.set('rm.ratedAt.' + c.slug, new Date().toISOString()); $('rwhy' + ci).classList.add('hide'); $('rwhyT' + ci).value = '';
+      const g = document.querySelector(`[data-rci="${ci}"]`)?.closest('[data-rslug]'); if (g) delete g.dataset.editing;
+      // the request is committed: show it as Sent at once; the live poll turns it into "Recorded for learning" when the studio has it
+      liveReq['rate-local-' + c.slug] = { sha: '', m: { kind: 'rate', slug: c.slug, note: v + (why ? ' — ' + why : ''), status: 'pending', added: new Date().toISOString() } };
+      refreshRates(); pollLive(2500);
     } catch (err) { msg('carMsg' + ci, 'err', esc(err.message)) }
     rs.disabled = false; return }
   if (co) { const [ci, id] = co.dataset.copt.split(':'), o = cars[ci].coverOptions, x = o.options.find(y => y.id === id);
