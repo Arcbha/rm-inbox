@@ -601,7 +601,24 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
         <label for="aurl">Article URL</label>
         <input id="aurl" type="url" inputmode="url" placeholder="https://…" autocapitalize="off" spellcheck="false">
         <label for="nkind">Make a</label>
-        <select id="nkind" class="learn"><option value="">Decide later</option><option value="reel">Reel</option><option value="carousel">Carousel</option><option value="poster">Poster</option></select>
+        <select id="nkind" class="learn"><option value="">Decide later</option><option value="reel">Reel</option><option value="carousel">Carousel</option><option value="daily-news">Daily News carousel</option><option value="poster">Poster</option></select>
+        <div id="newsSlides" class="hide" style="margin-top:14px">
+          <div id="newsSlideItems"></div>
+          <button class="btn ghost small" id="addNewsSlide" type="button">Add news slide</button>
+          <p class="hint">Add up to seven stories. The cover is slide 1.</p>
+        </div>
+        <template id="newsSlideTemplate">
+          <fieldset class="card" style="min-width:0">
+            <legend></legend>
+            <label>Headline <input data-news-field="headline" type="text" required></label>
+            <label>Content <textarea data-news-field="content" rows="3" required></textarea></label>
+            <label>Visual asset <select class="learn" data-news-field="visual">
+              <option value="background">Background artwork</option>
+              <option value="infographic">Infographic</option>
+            </select></label>
+            <button class="btn ghost small" data-remove-slide type="button">Remove slide</button>
+          </fieldset>
+        </template>
         <label for="nNote">Note <span style="text-transform:none;letter-spacing:0;font-weight:500">(optional)</span></label>
         <textarea id="nNote" placeholder="what you want: angle, mood, &quot;same font as the last post&quot;…" style="min-height:72px"></textarea>
         <label>Cover art reference <span style="text-transform:none;letter-spacing:0;font-weight:500">(optional)</span></label>
