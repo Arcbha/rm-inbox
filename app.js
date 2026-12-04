@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-04d';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-04e';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -1156,7 +1156,48 @@ function newsSlug() {
 const newsTitle = slug => /^news-\d/.test(slug) ? '' : slug.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
 $('aurl').oninput = validateNews;
 const newsUrlOk = () => /^https?:\/\/\S+\.\S+/.test($('aurl').value.trim());
-function validateNews() { const off = !shots.length && !newsUrlOk(); $('sendNews').disabled = off; $('sendBuild').disabled = off }
+const isDailyNews = () => $('nkind').value === 'daily-news';
+function dailyNewsSlides() {
+  return Array.from($('newsSlideItems').children, row => Object.fromEntries(
+    Array.from(row.querySelectorAll('[data-news-field]'), field => [field.dataset.newsField, field.value.trim()])
+  ));
+}
+function refreshNewsSlides() {
+  const rows = Array.from($('newsSlideItems').children);
+  rows.forEach((row, i) => {
+    row.querySelector('legend').textContent = `Slide ${i + 2}`;
+    const remove = row.querySelector('[data-remove-slide]');
+    remove.disabled = rows.length === 1;
+    remove.setAttribute('aria-label', `Remove slide ${i + 2}`);
+  });
+  $('addNewsSlide').disabled = rows.length >= 7;
+  validateNews();
+}
+function addNewsSlide() {
+  const list = $('newsSlideItems');
+  if (list.children.length >= 7) return;
+  const row = $('newsSlideTemplate').content.firstElementChild.cloneNode(true);
+  row.querySelector('[data-remove-slide]').onclick = () => { row.remove(); refreshNewsSlides() };
+  list.append(row);
+  refreshNewsSlides();
+}
+function validateNews() {
+  const entries = dailyNewsSlides();
+  const off = isDailyNews()
+    ? !entries.length || entries.some(item => !item.headline || !item.content)
+    : !shots.length && !newsUrlOk();
+  $('sendNews').disabled = $('sendBuild').disabled = off;
+}
+$('newsSlideItems').addEventListener('input', validateNews);
+$('addNewsSlide').onclick = () => {
+  addNewsSlide();
+  $('newsSlideItems').lastElementChild.querySelector('input').focus();
+};
+$('nkind').onchange = () => {
+  $('newsSlides').classList.toggle('hide', !isDailyNews());
+  if (isDailyNews() && !$('newsSlideItems').children.length) addNewsSlide();
+  validateNews();
+};
 
 async function compress(file) {
   const bmp = await createImageBitmap(file);
@@ -1217,7 +1258,9 @@ $('nArt').onchange = () => { setNArt($('nArt').files[0]); $('nArt').value = '' }
 ['dragleave', 'drop'].forEach(ev => $('nArtDrop').addEventListener(ev, e => { e.preventDefault(); $('nArtDrop').classList.remove('over') }));
 $('nArtDrop').addEventListener('drop', e => setNArt(e.dataTransfer.files[0]));
 async function sendStory(build) {
-  const btn = build ? $('sendBuild') : $('sendNews'); if (!shots.length && !newsUrlOk()) return;
+  const btn = build ? $('sendBuild') : $('sendNews');
+  if (btn.disabled) return;
+  const newsSlides = isDailyNews() ? dailyNewsSlides() : null;
   $('sendNews').disabled = $('sendBuild').disabled = true; clearMsg('newsMsg');
   try {
     const { repo, branch } = cfg(), base = newsSlug();
@@ -1226,11 +1269,12 @@ async function sendStory(build) {
       const existing = await api(`/repos/${repo}/contents/news/inbox/${slug}?ref=${encodeURIComponent(branch)}`).catch(e => { if (e.status === 404) return null; throw e });
       if (!existing) break; slug = `${base}-${n}`;
     }
-    const kind = $('nkind').value || (build ? 'carousel' : ''), note = $('nNote').value.trim();
+    const kind = newsSlides ? 'carousel' : $('nkind').value || (build ? 'carousel' : ''), note = $('nNote').value.trim();
     const names = shots.map((_, i) => String(i + 1).padStart(2, '0') + '.jpg');
     const files = [];
     for (let i = 0; i < shots.length; i++) files.push({ path: `news/inbox/${slug}/${names[i]}`, b64: await blobB64(shots[i].blob) });
     const meta = { story: newsTitle(slug), url: $('aurl').value.trim(), ...(kind ? { kind } : {}), notes: note, images: names, added: new Date().toISOString() };
+    if (newsSlides) meta.newsSlides = newsSlides;
     if (nArt) {
       const ext = ((nArt.file.name || '').match(/\.(png|jpe?g|webp|gif|avif|heic)$/i) || [, 'png'])[1].toLowerCase().replace('jpeg', 'jpg');
       meta.cover_ref = `studio/editor-assets/${slug}/cover-inspiration.${ext}`;
@@ -1248,13 +1292,14 @@ async function sendStory(build) {
     if (build) {
       files.push(buildFile(slug, kind, note));
     }
-    const what = shots.length ? `${shots.length} screenshot${shots.length > 1 ? 's' : ''}` : 'link';
+    const what = newsSlides ? 'daily news' : shots.length ? `${shots.length} screenshot${shots.length > 1 ? 's' : ''}` : 'link';
     await commitFiles(files, `inbox: news ${slug} (${what}${meta.url && shots.length ? ' + link' : ''}${meta.cover_ref ? ' + cover art' : ''})${build ? ' · build now' : ''}`, p => bar('newsBar', p));
     msg('newsMsg', 'ok', build
       ? `Sent, and the ${esc(kind)} is building on GitHub now (about 30–60 minutes). Follow it in the bar at the top; it lands in <b>Studio</b>.`
       : `Saved to <code>news/inbox/${esc(slug)}/</code>.${meta.url ? ' The studio reads the article from the link within a minute.' : ''} Run <code>/${esc(kind || 'carousel')} ${esc(slug)}</code> in Claude, or tap Send &amp; build now next time.`);
     shots.forEach(s => URL.revokeObjectURL(s.url)); shots = []; drawThumbs();
     $('aurl').value = ''; $('nkind').value = ''; $('nNote').value = '';
+    $('newsSlideItems').replaceChildren(); $('nkind').onchange();
     if (nArt) { URL.revokeObjectURL(nArt.url); nArt = null; $('nArtPrev').classList.add('hide'); $('nArtPrev').innerHTML = '' }
     nArtId = ''; drawPicks(); validateNews(); if (build) pollLive(2500);
   } catch (e) { msg('newsMsg', 'err', esc(e.message)); validateNews() }
