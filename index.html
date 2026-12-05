@@ -747,17 +747,17 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       </div>
       <div data-sub="analytics" class="hide">
         <div class="card">
-          <div class="switch"><div><h2>Post usage</h2><p class="hint" id="analyticsDates" style="margin:0"></p></div>
+          <div class="switch"><div><h2>Model usage</h2><p class="hint" id="analyticsDates" style="margin:0"></p></div>
             <button class="btn ghost small" id="analyticsRefresh" type="button">Refresh</button></div>
           <div class="analytics-controls">
             <label>Period <select id="analyticsPeriod"><option value="0">Last 7 days</option><option value="7">Previous 7 days</option></select></label>
-            <label>Format <select id="analyticsFormat"><option value="carousel">Carousels</option><option value="reel">Reels</option><option value="all">All tracked posts</option></select></label>
+            <label>Activity <select id="analyticsFormat"><option value="all">All model activity</option><option value="carousel">Carousels</option><option value="reel">Reels</option><option value="chat">Studio Chat</option><option value="brief">Top 5 briefs</option><option value="study">Reference study</option></select></label>
           </div>
           <div id="analyticsSummary" aria-live="polite"><div class="empty">Loading…</div></div>
           <details class="analytics-help">
             <summary>How usage is calculated</summary>
-            <p class="hint">Claude and Codex estimates use before-and-after readings of the account’s 5-hour window. When models share a window, the app estimates each model’s share using recorded usage. Averages use posts with a reading for that model. Totals include retries and revisions and can exceed 100% across sessions.</p>
-            <p class="hint">DeepSeek shows API tokens and estimated spend from credit balance changes. Missing readings and readings across a reset are marked separately. Other activity on the same account can affect balance and quota readings.</p>
+            <p class="hint">Usage is recorded when a model run finishes, in India Standard Time. Retries and revisions contribute to the totals. Several sessions can add up to more than 100%.</p>
+            <p class="hint">Codex quota uses before-and-after readings from the same 5-hour window. Sol and Astra tokens are shown separately. Claude model splits can be estimated. DeepSeek shows API tokens and observed credit usage. Missing or reset readings still count toward coverage.</p>
           </details>
         </div>
         <div id="analyticsPosts"></div>

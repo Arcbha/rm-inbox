@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-04f';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-04g';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -116,7 +116,7 @@ async function commitFiles(files, message, onProgress, rebuild) {
 const istStamp = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 function buildFile(slug, kind, note = '', extra = {}) {
   return { path: `studio/schedule/build/build-${istStamp()}-${slug}`.slice(0, 110) + '.json',
-    b64: b64utf8(JSON.stringify({ slug, kind, note, ...extra, added: new Date().toISOString(), status: 'pending', by: 'rm-inbox' }, null, 2) + '\n') };
+    b64: b64utf8(JSON.stringify({ slug, kind, note, action: 'build-now', ...extra, added: new Date().toISOString(), status: 'pending', by: 'rm-inbox' }, null, 2) + '\n') };
 }
 const KIND_WORD = { menu: 'Deep-dive menu', midday: 'Midday deep dive', evening: 'Evening deep dive', carousel: 'Carousel', poster: 'Poster', reel: 'Reel', premarket: 'Pre-market post', postmarket: 'Post-market post', revise: 'Fix', rate: 'Rating', resume: 'Answer', continue: 'Chat run, continued' };
 let artStatusAt = 0;
@@ -286,14 +286,14 @@ $('liveList').addEventListener('click', async e => {
     const say = (t, bad) => { let n = ans.closest('.b').querySelector('.ansmsg'); if (!n) { n = document.createElement('div'); n.className = 'ansmsg'; ans.closest('.row2').after(n) } n.textContent = t; n.classList.toggle('bad', !!bad) };
     if (!v) { say('Type your answer first.', true); if (inp) inp.focus(); return }
     ans.disabled = true; ans.textContent = 'Sending…';
-    try { await commitFiles([buildFile(id, 'resume', v)], `rm-inbox: answer for ${id}`); ans.textContent = 'Sent'; inp.value = ''; inp.blur();
+    try { await commitFiles([buildFile(id, 'resume', v, { action: 'answer-studio' })], `rm-inbox: answer for ${id}`); ans.textContent = 'Sent'; inp.value = ''; inp.blur();
       say('Sent — the run picks it up and continues (it shows under Building). If every Claude account is at its limit it starts after the reset.'); pollLive(2500) }
     catch (err) { ans.disabled = false; ans.textContent = 'Send'; say('Not sent: ' + err.message + ' — tap Send again.', true) }
   }
   if (rt) {
     const m = (liveReq[rt.dataset.retry] || {}).m; if (!m) return;
     rt.disabled = true;
-    try { await commitFiles([buildFile(m.slug, m.kind, m.note || '', m.item ? { item: m.item } : {})], `rm-inbox: retry ${m.slug}`); rt.textContent = 'Queued'; pollLive(2500) }
+    try { await commitFiles([buildFile(m.slug, m.kind, m.note || '', { ...(m.item ? { item: m.item } : {}), action: 'retry-build', retry_of: rt.dataset.retry })], `rm-inbox: retry ${m.slug}`); rt.textContent = 'Queued'; pollLive(2500) }
     catch (err) { rt.disabled = false; rt.textContent = 'Retry failed — tap again' }
   }
 });
@@ -431,7 +431,7 @@ $('edSend').onclick = async () => {
   if (!ed || !edCount()) return;
   const btn = $('edSend'), c = ed.c; btn.disabled = true; msg('edMsg', 'info', 'Sending…');
   try {
-    const f = buildFile(c.slug, 'revise', ed.note || 'Edits from the RM Inbox edit sheet — see "edits".'), stem = f.path.replace(/\.json$/, '');
+    const f = buildFile(c.slug, 'revise', ed.note || 'Edits from the RM Inbox edit sheet — see "edits".', { action: 'studio-edit' }), stem = f.path.replace(/\.json$/, '');
     const files = [], edits = { slides: [], note: ed.note };
     for (const [n, s] of Object.entries(ed.slides)) {
       if (!edCountOf(+n)) continue;
@@ -697,7 +697,25 @@ const ANALYTICS_MODELS = {
 const PRIMARY_MODELS = ['codex-account', 'sol', 'opus', 'astra', 'sonnet', 'deepseek'];
 const CODEX_TOKEN_MODELS = new Set(['sol', 'astra', 'codex-model-unknown']);
 const ANALYTICS_PHASES = { 'first-build': 'First build', 'cover-selection': 'Cover selection',
+  reply: 'Chat reply', escalation: 'Chat escalation', brief: 'Market brief', 'reference-study': 'Reference study',
   revision: 'Revision', continuation: 'Continuation', rating: 'Rating' };
+const USAGE_ACTIONS = {
+  'daily-news-build': 'Daily News → Send & build now', 'news-send-build': 'News → Send & build now',
+  'studio-cover-pick': 'Studio → Choose cover', 'studio-edit': 'Studio → Edit', 'studio-fix': 'Studio → Fix',
+  'studio-rate': 'Studio → Rate', 'retry-build': 'Retry build', 'answer-studio': 'Send studio answer',
+  'build-now-premarket': 'Pre-market → Build now', 'build-now-postmarket': 'Post-market → Build now',
+  'build-now-midday': 'Midday → Build now', 'build-now-evening': 'Evening → Build now',
+  'deep-dive-build-this': 'Deep dive → Build this', 'suggest-subjects': 'Suggest subjects',
+  'top-five-now': 'Top 5 now', 'top-five-to-carousel': 'Top 5 → Make carousel',
+  'chat-send': 'Studio Chat → Send', 'retry-chat': 'Studio Chat → Retry', 'chat-queued-build': 'Build queued by Studio Chat',
+  'reference-send-links': 'Learning → Send links', 'reference-upload': 'Learning → Upload',
+  'reference-reroute': 'Learning → Change who learns', 'scheduler-reference-study': 'Scheduled reference study',
+  'auto-pick-cover-selection': 'Automatic cover pick', 'scheduler-first-build': 'Scheduled build',
+};
+function analyticsAction(run) {
+  const label = USAGE_ACTIONS[run.action] || (run.action ? run.action.replaceAll('-', ' ') : 'Historical usage');
+  return run.reference_actions?.length ? run.reference_actions.map(action => USAGE_ACTIONS[action] || action).join(' + ') : label;
+}
 const QUOTA_READING = { pending: 'Awaiting final reading', unavailable: 'Quota unavailable',
   'window-reset': 'Quota window reset', 'quota-increased': 'Remaining quota increased' };
 const metricNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -776,11 +794,50 @@ function analyticsAttempts(post) {
     return `<li>${esc(ANALYTICS_PHASES[attempt.phase] || attempt.phase)} · ${esc(budget + tokens)}</li>`;
   }).join('')}</ul></details>`;
 }
+function analyticsByAction(runs) {
+  const groups = new Map();
+  for (const run of runs) {
+    const action = analyticsAction(run);
+    const process = run.process || run.kind;
+    const key = JSON.stringify([action, process]);
+    if (!groups.has(key)) groups.set(key, { action, process, attempts: 0, measurements: [] });
+    const group = groups.get(key);
+    group.attempts++;
+    group.measurements.push(...run.measurements);
+  }
+  if (!groups.size) return '';
+  const wasOpen = $('analyticsActionGroups')?.open;
+  return `<details id="analyticsActionGroups" class="analytics-help"${wasOpen ? ' open' : ''}><summary>Usage by action and process</summary>${[...groups.values()]
+    .sort((a, b) => a.action.localeCompare(b.action)).map(group => `<h4>${esc(group.action)} · ${esc(group.process)}</h4>
+      <dl class="analytics-metrics">${analyticsKeys(group.measurements)
+        .filter(key => group.measurements.some(row => row.model === key))
+        .map(key => analyticsTile(key, analyticsMetric(group.measurements, key, group.attempts))).join('')}</dl>`).join('')}</details>`;
+}
+async function monthlyAnalytics(start, end) {
+  const { repo, branch } = cfg();
+  const cursor = new Date(start + analyticsOffset);
+  cursor.setUTCDate(1);
+  const months = [];
+  while (cursor.getTime() < end + analyticsOffset) {
+    months.push(cursor.toISOString().slice(0, 7));
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  const partitions = await Promise.all(months.map(month => api(
+    `/repos/${repo}/contents/studio/model-usage/${month}.json?ref=${encodeURIComponent(branch)}`,
+    { headers: { Accept: 'application/vnd.github.raw+json' } }
+  ).catch(error => { if (error.status === 404) return {}; throw error; })));
+  return Object.assign({}, ...partitions.map(partition => partition.runs || {}));
+}
 function renderAnalytics() {
   const period = analyticsPeriod(Number($('analyticsPeriod').value));
   const date = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
   $('analyticsDates').textContent = `${date.formatRange(period[0], period[1] - 1)} · IST`;
-  const posts = postAnalytics(analyticsRuns, period, $('analyticsFormat').value);
+  const format = $('analyticsFormat').value;
+  const posts = postAnalytics(analyticsRuns, period, format);
+  const actionRuns = analyticsRuns.filter(run => {
+    const at = Date.parse(run.at);
+    return at >= period[0] && at < period[1] && (format === 'all' || run.kind === format);
+  });
   const runs = posts.reduce((total, post) => total + post.count, 0);
   const rows = posts.flatMap(post => post.measurements);
   const summary = $('analyticsSummary');
@@ -797,7 +854,7 @@ function renderAnalytics() {
         if (measured) average = metric.session / measured;
       }
       return analyticsTile(key, metric, average);
-    }).join('')}</dl>` : '<div class="empty">No tracked builds in this period.</div>';
+    }).join('')}</dl>${analyticsByAction(actionRuns)}` : '<div class="empty">No tracked activity in this period.</div>';
   $('analyticsPosts').innerHTML = posts.map(post => `<article class="card analytics-post">
     <h3>${esc(post.title || post.slug)}</h3><p class="hint">${esc(date.format(post.at))} · ${post.count} ${post.count === 1 ? 'build' : 'builds'}${post.status && post.status !== 'done' ? ` · ${esc(post.status)}` : ''}</p>
     ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key, post.count))).join('')}</dl>` : '<p class="hint analytics-help">No model readings for this post.</p>'}
@@ -810,8 +867,10 @@ async function liveAnalyticsRuns() {
     const { repo } = cfg();
     const live = await api(`/repos/${repo}/contents/live.json?ref=live`).then(r => JSON.parse(utf8b64(r.content)));
     return (live.runs || []).filter(run => run.status === 'running' && Array.isArray(run.measurements) && run.measurements.length)
-      .map(run => ({ at: run.started || live.updated, slug: run.slug, title: run.slug, kind: run.kind === 'reel' ? 'reel' : 'carousel',
-        id: `${run.id}:${run.attempt || 1}`, phase: run.phase, status: 'running', measurements: run.measurements }));
+      .map(run => ({ at: run.started || live.updated, slug: run.slug, title: run.slug,
+        kind: ['reel', 'poster', 'menu', 'study'].includes(run.kind) ? run.kind : 'carousel',
+        id: `${run.id}:${run.attempt || 1}`, phase: run.phase, process: run.kind, action: run.action,
+        reference_actions: run.reference_actions, status: 'running', measurements: run.measurements }));
   } catch { return [] }
 }
 async function loadAnalytics(quiet) {
@@ -821,9 +880,14 @@ async function loadAnalytics(quiet) {
   refresh.disabled = true;
   if (quiet !== true) $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
   try {
-    const [ledger, running] = await Promise.all([fileText('studio/carousel-usage.json').then(JSON.parse), liveAnalyticsRuns()]);
+    const [from, to] = analyticsPeriod(0);
+    const [ledger, monthly, running] = await Promise.all([
+      fileText('studio/carousel-usage.json').then(JSON.parse).catch(error => { if (error.status === 404) return {}; throw error; }),
+      monthlyAnalytics(from - 7 * analyticsDay, to),
+      liveAnalyticsRuns()
+    ]);
     if (serial !== analyticsLoad) return;
-    const finished = ledger.runs || {};
+    const finished = { ...ledger.runs, ...monthly };
     analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
     renderAnalytics();
     if (running.length) analyticsTimer = setTimeout(() => { if (store.get('rm.sub.studio') === 'analytics') loadAnalytics(true) }, 40000);
@@ -1068,7 +1132,7 @@ async function reroute(id, learn, sel) {
   sel.disabled = true;
   try {
     const ts = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '');
-    await commitFiles([{ path: `references/queue/route-${ts}-${id}.json`, b64: b64utf8(JSON.stringify({ route: id, learn_for: learn, added: new Date().toISOString() }, null, 2) + '\n') }],
+    await commitFiles([{ path: `references/queue/route-${ts}-${id}.json`, b64: b64utf8(JSON.stringify({ route: id, action: 'reference-reroute', learn_for: learn, added: new Date().toISOString() }, null, 2) + '\n') }],
       `rm-inbox: ${id} → learns: ${learn}`);
     msg('myRefsMsg', 'ok', `${esc(id)} → <b>${esc(LEARN_NAME[learn] || learn)}</b>. Saved; the studio picks it up at the next /study.`);
   } catch (e) { msg('myRefsMsg', 'err', 'Could not save: ' + esc(e.message)) } finally { sel.disabled = false }
@@ -1106,7 +1170,7 @@ $('sendLinks').onclick = async () => {
   const btn = $('sendLinks'); btn.disabled = true; clearMsg('linksMsg');
   const ts = stamp(), tags = tagList($('tags').value), added = new Date().toISOString();
   const files = links.map((l, i) => ({ path: `references/queue/${ts}${links.length > 1 ? '-' + (i + 1) : ''}.json`,
-    b64: b64utf8(JSON.stringify({ url: l.url, note: l.note.trim(), tags, learn_for: l.learn || 'auto', added }, null, 2) + '\n') }));
+    b64: b64utf8(JSON.stringify({ url: l.url, action: 'reference-send-links', note: l.note.trim(), tags, learn_for: l.learn || 'auto', added }, null, 2) + '\n') }));
   try {
     await commitFiles(files, `inbox: ${files.length} reference link${files.length > 1 ? 's' : ''}`, p => bar('linksBar', p));
     clearMsg('shareMsg'); msg('linksMsg', 'ok', `Sent ${files.length} link${files.length > 1 ? 's' : ''}. The download usually takes 1–3 minutes — watch the Status tab.`);
@@ -1165,7 +1229,7 @@ $('sendVid').onclick = async () => {
     const ts = stamp(), k = upKind(), files = [];
     const names = ups.map((u, i) => `${ts}-${String(i + 1).padStart(2, '0')}.${u.ext}`);
     for (let i = 0; i < ups.length; i++) files.push({ path: `references/queue/${names[i]}`, b64: await readB64(ups[i].blob) });
-    files.push({ path: `references/queue/${ts}.json`, b64: b64utf8(JSON.stringify({ kind: k, files: names, names: ups.map(u => u.name), note: $('vidNote').value.trim(), tags: tagList($('vidTags').value), learn_for: $('upLearn').value || 'auto', added: new Date().toISOString() }, null, 2) + '\n') });
+    files.push({ path: `references/queue/${ts}.json`, b64: b64utf8(JSON.stringify({ kind: k, action: 'reference-upload', files: names, names: ups.map(u => u.name), note: $('vidNote').value.trim(), tags: tagList($('vidTags').value), learn_for: $('upLearn').value || 'auto', added: new Date().toISOString() }, null, 2) + '\n') });
     const mb = (ups.reduce((n, u) => n + u.blob.size, 0) / 1048576).toFixed(1);
     msg('vidMsg', 'info', `Uploading ${mb} MB…`);
     await commitFiles(files, `inbox: reference ${k} upload (${ups.length} file${ups.length > 1 ? 's' : ''})`, p => bar('vidBar', p));
@@ -1332,7 +1396,7 @@ async function sendStory(build) {
     }
     files.push({ path: `news/inbox/${slug}/meta.json`, b64: b64utf8(JSON.stringify(meta, null, 2) + '\n') });
     if (build) {
-      files.push(buildFile(slug, kind, note));
+      files.push(buildFile(slug, kind, note, { action: isDailyNews() ? 'daily-news-build' : 'news-send-build' }));
     }
     const what = newsSlides ? 'daily news' : shots.length ? `${shots.length} screenshot${shots.length > 1 ? 's' : ''}` : 'link';
     await commitFiles(files, `inbox: news ${slug} (${what}${meta.url && shots.length ? ' + link' : ''}${meta.cover_ref ? ' + cover art' : ''})${build ? ' · build now' : ''}`, p => bar('newsBar', p));
@@ -1609,7 +1673,7 @@ document.addEventListener('click', async e => {
   if (rc) { const ci = rc.dataset.rcancel; $('rwhy' + ci).classList.add('hide'); document.querySelectorAll(`[data-rci="${ci}"]`).forEach(b => b.classList.toggle('on', rated(cars[ci].slug) === b.dataset.rv)); return }
   if (rs) { const ci = +rs.dataset.rsend, c = cars[ci], v = coSel['r' + ci]; if (!v) return; const why = $('rwhyT' + ci).value.trim();
     rs.disabled = true;
-    try { await commitFiles([buildFile(c.slug, 'rate', v + (why ? ' — ' + why : ''))], `rm-inbox: rate ${c.slug} ${v}`);
+    try { await commitFiles([buildFile(c.slug, 'rate', v + (why ? ' — ' + why : ''), { action: 'studio-rate' })], `rm-inbox: rate ${c.slug} ${v}`);
       store.set('rm.rated.' + c.slug, v); $('rwhy' + ci).classList.add('hide'); $('rwhyT' + ci).value = '';
       msg('carMsg' + ci, 'ok', `Rated ${v} — the studio learns from it.`); pollLive(2500);
     } catch (err) { msg('carMsg' + ci, 'err', esc(err.message)) }
@@ -1621,7 +1685,7 @@ document.addEventListener('click', async e => {
     $('coUse' + ci).classList.toggle('hide', id === pk); return }   // covers-only options (2026-12-04): the studio's pick needs its button too
   if (cu) { const ci = +cu.dataset.cuse, c = cars[ci], id = coSel['c' + ci] || (c.coverOptions || {}).chosen; if (!id) return;
     cu.disabled = true;
-    try { await commitFiles([buildFile(c.slug, 'revise', `Cover option ${id}`)], `rm-inbox: cover option ${id} for ${c.slug}`);
+    try { await commitFiles([buildFile(c.slug, 'revise', `Cover option ${id}`, { action: 'studio-cover-pick' })], `rm-inbox: cover option ${id} for ${c.slug}`);
       store.set('rm.copick.' + c.slug, JSON.stringify({ id, at: new Date().toISOString() }));
       $('coUse' + ci).classList.add('hide');
       document.querySelectorAll(`[data-copt^="${ci}:"] .tick`).forEach(e => e.remove());
@@ -1642,7 +1706,7 @@ document.addEventListener('click', async e => {
   btn.disabled = true;
   try {
     const kind = fs ? 'revise' : 'rate', n = fs ? note : `${rt.dataset.rate}${note ? ' — ' + note : ''}`;
-    await commitFiles([buildFile(c.slug, kind, n)], `rm-inbox: ${kind} ${c.slug}`);
+    await commitFiles([buildFile(c.slug, kind, n, { action: fs ? 'studio-fix' : 'studio-rate' })], `rm-inbox: ${kind} ${c.slug}`);
     msg('carMsg' + ci, 'ok', fs ? 'Sent — the studio applies the fix and re-renders it (follow it in the bar at the top).' : `Marked ${esc(rt.dataset.rate.replace('-', ' '))} — the studio learns from it.`);
     if (fs) { ta.value = ''; $('fixP' + ci).classList.add('hide') }
     pollLive(2500);
@@ -2109,7 +2173,7 @@ async function buildRun(slot, btn) {       // editor 2026-11-27: build any of th
   try {
     const slug = DD[slot] ? ddSlug(slot) : `${slot}-${istDay()}`;     // deep dives never overwrite the day's first one
     const brief = [link && `Editor's story link: ${link}`, note].filter(Boolean).join('\n');
-    const bf = buildFile(slug, slot, brief, link ? { link } : {});
+    const bf = buildFile(slug, slot, brief, { ...(link ? { link } : {}), action: `build-now-${slot}` });
     await commitFiles([bf], `rm-inbox: build ${slug} now${link ? ' (with a link)' : ''}`);
     planPaths = (planPaths || []).concat(bf.path);                  // a second tap before the next refresh gets its own slug
     msg(R.msg, 'ok', 'Building on GitHub now (about 30–60 minutes) — follow it in the bar at the top; it lands in <b>Studio</b>.'); pollLive(2500);
@@ -2176,7 +2240,7 @@ async function ddChoose(ed, cid) {                   // cid '' = skip today
   try {
     const { repo } = cfg(); let gone = false;
     const slug = ddSlug(ed);
-    await commitFiles(cid ? [buildFile(slug, ed, note, { prefer: '' })] : [], `rm-inbox: ${ed} deep dive — ${cid ? 'build ' + (c.subject || cid) : 'skip today'}`, null, async head => {
+    await commitFiles(cid ? [buildFile(slug, ed, note, { prefer: '', action: 'deep-dive-build-this' })] : [], `rm-inbox: ${ed} deep dive — ${cid ? 'build ' + (c.subject || cid) : 'skip today'}`, null, async head => {
       const r = await api(`/repos/${repo}/contents/${path}?ref=${head}`);
       const j = JSON.parse(utf8b64(r.content));
       if (['chosen', 'auto', 'building', 'built', 'skipped'].includes(j.status)) { gone = true; throw new Error(`Already ${j.status} — refresh to see it.`) }
@@ -2198,7 +2262,7 @@ async function ddSuggest(ed, btn) {
   btn.disabled = true; const t0 = btn.textContent; btn.textContent = 'Asking…';
   try {
     const slug = `menu-${ed}-${istDay()}`;
-    await commitFiles([buildFile(slug, 'menu', focus ? `Editor's focus: ${focus}` : '', { edition: ed, manual: true })], `rm-inbox: suggest ${ed} deep-dive subjects now${focus ? ' (' + focus + ')' : ''}`);
+    await commitFiles([buildFile(slug, 'menu', focus ? `Editor's focus: ${focus}` : '', { edition: ed, manual: true, action: 'suggest-subjects' })], `rm-inbox: suggest ${ed} deep-dive subjects now${focus ? ' (' + focus + ')' : ''}`);
     msg(D.el + 'Msg', 'ok', 'Searching our sources now — 4–5 subjects arrive here in about 10–15 minutes; then tap <b>Build this</b> on the one you want.'); pollLive(2500);
     if ($(D.el + 'Focus')) $(D.el + 'Focus').value = '';
   } catch (e) { msg(D.el + 'Msg', 'err', esc(e.message)) }
@@ -2288,7 +2352,7 @@ async function briefToPost(btn) {                    // builds now on GitHub (bu
   try {
     const meta = { story: b.headline || 'Top 5', url: '', kind: 'carousel', notes: `Carousel from the Top 5 brief ${nowBrief.path}: the five points, one slide each, in that order.`,
       images: [], leads, added: new Date().toISOString() };
-    await commitFiles([{ path: `news/inbox/${slug}/meta.json`, b64: b64utf8(JSON.stringify(meta, null, 2) + '\n') }, buildFile(slug, 'carousel', meta.notes)],
+    await commitFiles([{ path: `news/inbox/${slug}/meta.json`, b64: b64utf8(JSON.stringify(meta, null, 2) + '\n') }, buildFile(slug, 'carousel', meta.notes, { action: 'top-five-to-carousel' })],
       'rm-inbox: carousel from the Top 5 brief, build now');
     msg('nowMsg', 'ok', 'Building the carousel on GitHub now — follow it in the bar at the top; it lands in Studio.');
     pollLive(2500);
@@ -2298,7 +2362,7 @@ $('nowGo').onclick = async () => {
   const btn = $('nowGo'); btn.disabled = true; btn.textContent = 'Sending…'; clearMsg('nowMsg');
   try {
     const d = new Date(Date.now() + 5.5 * 3600e3).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-    await commitFiles([{ path: `studio/schedule/now/now-${d}.json`, b64: b64utf8(JSON.stringify({ mode: 'brief', note: $('nowNote').value.trim(), added: new Date().toISOString(), status: 'pending', by: 'rm-inbox' }, null, 2) + '\n') }],
+    await commitFiles([{ path: `studio/schedule/now/now-${d}.json`, b64: b64utf8(JSON.stringify({ mode: 'brief', action: 'top-five-now', note: $('nowNote').value.trim(), added: new Date().toISOString(), status: 'pending', by: 'rm-inbox' }, null, 2) + '\n') }],
       'rm-inbox: top 5 now');
     $('nowNote').value = '';
     msg('nowMsg', 'info', 'Sent. GitHub starts the run in a few seconds; the 5 points appear here in about 3 minutes.');
@@ -3067,7 +3131,7 @@ async function chatSend(text, names = [], retryOf = '') {
   if (!text) text = 'Please look at the attached picture' + (chat.shots.length > 1 ? 's' : '') + '.';
   const id = msgId(), files = [], shots = chat.shots.splice(0), imgs = [...names];
   for (let i = 0; i < shots.length; i++) { const n = `${id}.${i + 1}.jpg`; imgs.push(n); files.push({ path: `${CHAT}/${chat.thread}/${n}`, b64: await blobB64(shots[i].blob) }) }
-  const m = { id, thread: chat.thread, text, images: imgs, mode: chatMode(), added: new Date().toISOString(), status: 'pending', by: 'rm-inbox', ...(retryOf ? { retry_of: retryOf } : {}) };
+  const m = { id, thread: chat.thread, text, images: imgs, mode: chatMode(), added: new Date().toISOString(), status: 'pending', by: 'rm-inbox', action: retryOf ? 'retry-chat' : 'chat-send', ...(retryOf ? { retry_of: retryOf } : {}) };
   files.push({ path: `${CHAT}/${chat.thread}/${id}.json`, b64: b64utf8(JSON.stringify(m, null, 2) + '\n') });
   chat.local.push({ ...m, status: 'sending', previews: shots.map(s => s.url) });
   chat.stick = true; chat.sending = true; chatThumbs(); chatDraw();
