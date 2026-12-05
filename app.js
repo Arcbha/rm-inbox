@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-04g';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-05a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -627,9 +627,38 @@ function codexUsageBar(name, window) {
     Number.isFinite(reset) ? 'Reset time passed' : 'Reset time unavailable');
 }
 const DEEPSEEK_TRIAL_BUDGET_USD = 5;
+async function seedreamUsage() {
+  const month = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
+  try {
+    const ledger = JSON.parse(await fileText(`studio/model-usage/${month}.json`));
+    const rows = Object.values(ledger.runs || {}).flatMap(run => run.measurements || [])
+      .filter(row => row.model === 'seedream');
+    return { month, rows, budget: ledger.seedream_budget || {} };
+  } catch (error) {
+    if (error.status === 404) return { month, rows: [], budget: {} };
+    throw error;
+  }
+}
+function seedreamCard(usage) {
+  if (!usage) return '';
+  const metric = analyticsMetric(usage.rows, 'seedream', usage.rows.length);
+  const tokens = metric.tokens == null ? '—' : metric.tokens.toLocaleString('en-IN');
+  const spend = metric.spend.get('USD') || 0;
+  const basis = 'Studio requests · list-price estimate before credits';
+  const pct = (used, limit) => usageBar('Budget', { left: Math.round(1000 * (1 - used / limit)) / 10 },
+    `${Math.round(1000 * used / limit) / 10}% used`, basis);
+  const tokenLimit = usage.budget.tokens;
+  const usdLimit = usage.budget.usd;
+  return `<div class="hint">${esc(usage.month)} IST · ${esc(metric.images)} images · ${esc(tokens)} output tokens${metric.tokensPartial ? ' (partial)' : ''} · est. $${spend.toFixed(2)}</div>`
+    + (Number.isFinite(usdLimit) && usdLimit > 0 ? pct(spend, usdLimit) : '')
+    + (Number.isFinite(tokenLimit) && tokenLimit > 0 && metric.tokens != null
+      ? usageBar('Token target', { left: Math.round(1000 * (1 - metric.tokens / tokenLimit)) / 10 },
+        `${Math.round(1000 * metric.tokens / tokenLimit) / 10}% used`, 'Studio target · output tokens') : '')
+    + (!usdLimit && metric.used ? `<div class="hint">${basis}</div>` : '');
+}
 async function loadExternalUsage() {
-  const providers = [['usage-codex', 'Codex'], ['usage-deepseek', 'DeepSeek']];
-  const readings = await Promise.allSettled(providers.map(([branch]) => usageSnapshot(branch)));
+  const providers = [['usage-codex', 'Codex'], ['usage-deepseek', 'DeepSeek'], [null, 'Seedream']];
+  const readings = await Promise.allSettled(providers.map(([branch]) => branch ? usageSnapshot(branch) : seedreamUsage()));
   $('externalUsage').innerHTML = readings.map((reading, index) => {
     const provider = providers[index][1];
     const usage = reading.status === 'fulfilled' ? reading.value : null;
@@ -639,7 +668,7 @@ async function loadExternalUsage() {
     const stale = checked && Date.now() - Date.parse(usage.updated) > 4 * 3600000 ? ' · stale' : '';
     const unavailable = reading.status === 'rejected' && reading.reason?.status === 404
       ? 'Waiting for first reading' : 'Usage unavailable';
-    let bars = '';
+    let bars = provider === 'Seedream' ? seedreamCard(usage) : '';
     if (provider === 'DeepSeek' && usage?.balance) {
       const { currency, total } = usage.balance;
       const amount = total == null || total === '' ? NaN : Number(total);
@@ -691,7 +720,7 @@ async function usageAvg() {
 // ---------- Studio post analytics ----------
 const ANALYTICS_MODELS = {
   opus: 'Opus', astra: 'Astra', sol: 'Sol', sonnet: 'Sonnet', deepseek: 'DeepSeek',
-  haiku: 'Haiku', 'claude-other': 'Claude unallocated', 'codex-other': 'Codex unallocated',
+  seedream: 'Seedream', haiku: 'Haiku', 'claude-other': 'Claude unallocated', 'codex-other': 'Codex unallocated',
   'codex-account': 'Codex 5-hour quota', 'codex-model-unknown': 'Codex tokens (model unknown)',
 };
 const PRIMARY_MODELS = ['codex-account', 'sol', 'opus', 'astra', 'sonnet', 'deepseek'];
@@ -751,7 +780,8 @@ function analyticsMetric(rows, key, attempts) {
   }
   const measured = key === 'codex-account' ? applicable.filter(row => row.reading === 'measured').length : values.length;
   return { used: !!applicable.length, session: values.length ? sum(values) : null, tokens: tokens.length ? sum(tokens) : null,
-    spend, partial: (key === 'deepseek' ? applicable.filter(row => Number.isFinite(row.spend)).length : measured) < applicable.length,
+    spend, images: sum(applicable.map(row => Number(row.images) || 0)),
+    partial: (['deepseek', 'seedream'].includes(key) ? applicable.filter(row => Number.isFinite(row.spend)).length : measured) < applicable.length,
     allocated: applicable.some(row => row.allocated), tokensPartial: applicable.some(row => row.tokens_partial),
     measured, attempts, reading: applicable.length === 1 ? applicable[0].reading : null };
 }
@@ -771,7 +801,12 @@ function analyticsTile(key, metric, average) {
     if (average != null) notes.push(`${analyticsPercent(average)} avg / fully measured post`);
   } else {
     if (average != null) notes.push(`${analyticsPercent(average)} avg / measured post`);
-    if (key === 'deepseek' && metric.used) value = metric.spend.size ? [...metric.spend].map(money).join(' + ') : 'Unavailable';
+    if (['deepseek', 'seedream'].includes(key) && metric.used) value = metric.spend.size ? [...metric.spend].map(money).join(' + ') : 'Unavailable';
+    if (key === 'seedream' && metric.used) {
+      notes.push(`${metric.images} image${metric.images === 1 ? '' : 's'}`);
+      if (metric.spend.size) notes.push('List-price estimate');
+      if (metric.tokensPartial) notes.push('Partial token capture');
+    }
     if (metric.tokens != null) notes.push(`${tokenNumber.format(metric.tokens)} tokens`);
     if (metric.allocated) notes.push('Estimated split');
     if (metric.partial && (metric.session != null || metric.spend.size)) notes.push('Partial reading');
@@ -779,7 +814,7 @@ function analyticsTile(key, metric, average) {
   return `<div class="analytics-metric"><dt>${ANALYTICS_MODELS[key]}</dt><dd>${esc(value)}</dd>${notes.length ? `<small>${esc(notes.join(' · '))}</small>` : ''}</div>`;
 }
 function analyticsKeys(rows) {
-  return [...PRIMARY_MODELS, ...['haiku', 'claude-other', 'codex-other', 'codex-model-unknown']
+  return [...PRIMARY_MODELS, ...['seedream', 'haiku', 'claude-other', 'codex-other', 'codex-model-unknown']
     .filter(key => rows.some(row => row.model === key))];
 }
 function analyticsAttempts(post) {
@@ -790,8 +825,10 @@ function analyticsAttempts(post) {
     const sol = analyticsMetric(attempt.measurements, 'sol', 1);
     const budget = quota?.reading === 'measured' ? `Codex quota ${analyticsPercent(quota.session_pct)}`
       : QUOTA_READING[quota?.reading] || 'Quota unavailable';
+    const image = analyticsMetric(attempt.measurements, 'seedream', 1);
+    const artwork = image.used ? ` · Seedream ${image.images} images` : '';
     const tokens = sol.tokens == null ? '' : ` · Sol ${tokenNumber.format(sol.tokens)} tokens${sol.tokensPartial ? ' (partial)' : ''}`;
-    return `<li>${esc(ANALYTICS_PHASES[attempt.phase] || attempt.phase)} · ${esc(budget + tokens)}</li>`;
+    return `<li>${esc(ANALYTICS_PHASES[attempt.phase] || attempt.phase)} · ${esc(budget + tokens + artwork)}</li>`;
   }).join('')}</ul></details>`;
 }
 function analyticsByAction(runs) {
