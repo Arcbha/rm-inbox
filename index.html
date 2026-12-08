@@ -667,7 +667,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 
     <!-- Bookmarks: the one place to save anything; a bookmark with pictures can be picked as artwork in Pre & Post and Newsroom -->
     <section data-pane="saved" class="hide">
-      <div class="seg" data-seg="saved" data-noswipe><button data-s="bookmarks">Bookmarks</button><button data-s="pop">Pop culture</button><button data-s="palettes">Palettes</button></div>
+      <div class="seg" data-seg="saved" data-noswipe><button data-s="bookmarks">Bookmarks</button><button data-s="pop">Pop culture</button><button data-s="palettes">Palettes</button><button data-s="voice">Voice</button></div>
       <div data-sub="bookmarks" class="hide">
       <div class="card">
         <h2>Save artwork</h2>
@@ -709,6 +709,30 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       <div class="seg" id="popFilter" data-noswipe></div>
       <div class="msg" id="popListMsg"></div>
       <div class="poplist" id="popList"><div class="empty">Loading…</div></div>
+      </div>
+      <div data-sub="voice" class="hide">
+      <div class="card">
+        <h2>Add to the voice shelf</h2>
+        <p class="pophelp">Newspaper front pages and Instagram pages whose writing you like. The writers learn how they write (headlines, how a number is framed, how a page explains), never their words. Pages rotate out after 35 days unless pinned.</p>
+        <div class="seg" id="vcKind" data-noswipe><button data-k="newspaper" class="on">Newspaper front page</button><button data-k="instagram">Instagram page</button></div>
+        <label for="vcName">Name</label>
+        <input id="vcName" enterkeyhint="done" placeholder="e.g. the paper or the page, and the day" maxlength="80">
+        <label for="vcDate">Page date</label>
+        <input id="vcDate" type="date">
+        <label for="vcNote">What you like about it</label>
+        <textarea id="vcNote" enterkeyhint="done" rows="2" placeholder="optional: the headline style, how they explain, the captions…"></textarea>
+        <div style="height:10px"></div>
+        <div class="drop" id="vcDrop">Screenshots: paste, drop, or <b>choose</b>
+          <input id="vcFiles" type="file" accept="image/*" multiple class="hide"></div>
+        <div class="thumbs" id="vcThumbs"></div>
+        <div style="height:14px"></div>
+        <button class="btn primary" id="vcSave" disabled>Save</button>
+        <div class="bar" id="vcBar"><i></i></div>
+        <div class="msg" id="vcMsg"></div>
+      </div>
+      <div class="seg" id="vcFilter" data-noswipe></div>
+      <div class="msg" id="vcListMsg"></div>
+      <div class="poplist" id="vcList"><div class="empty">Loading…</div></div>
       </div>
       <div data-sub="palettes" class="hide">
       <div class="card">
