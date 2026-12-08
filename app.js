@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-08b';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-08c';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -607,7 +607,7 @@ $('forget').onclick = () => { if (armTap($('forget'), 'Tap again to forget')) { 
 let statusTimer = null;
 const TITLE = { today: 'Pre & Post Market', add: 'Newsroom', saved: 'Artwork', studio: 'Studio', learn: 'Learning center', more: 'More' };
 const OLDTAB = { refs: 'learn', news: 'add', plan: 'today', library: 'more', status: 'more' };
-const SUBS = { studio: ['posts', 'analytics'], add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes'], more: ['notes', 'library', 'mine', 'status', 'rules', 'playbook', 'strategy', 'checks'] };
+const SUBS = { studio: ['posts', 'analytics'], add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes', 'voice'], more: ['notes', 'library', 'mine', 'status', 'rules', 'playbook', 'strategy', 'checks'] };
 const subOf = g => { const v = store.get('rm.sub.' + g); return SUBS[g].includes(v) ? v : SUBS[g][0] };
 // ---------- Claude usage left (editor 2026-11-27: "I want to know usage left only … and when it refreshes back") ----------
 // Finance_Repo's usage Action (every 3 h, after every build, and on Refresh) writes usage.json on the `usage` branch:
@@ -1066,6 +1066,7 @@ function showSub(g, s) {
   if (s === 'bookmarks') loadBookmarks();
   if (s === 'pop') loadPop();
   if (s === 'palettes') loadPal();
+  if (s === 'voice') loadVoice();
   if (s === 'posts') loadReels();
   if (s === 'analytics') loadAnalytics();
   if (s === 'notes') loadNotes();
@@ -1403,7 +1404,7 @@ document.addEventListener('paste', e => {
   const tab = store.get(K.tab), sub = subOf('add');
   const files = [...(e.clipboardData || {}).items || []].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
   if (!files.length) return;
-  if (tab === 'saved') { e.preventDefault(); const ss = subOf('saved'); return ss === 'pop' ? addPop(files) : ss === 'palettes' ? addPalShot(files) : addBm(files) }
+  if (tab === 'saved') { e.preventDefault(); const ss = subOf('saved'); return ss === 'pop' ? addPop(files) : ss === 'palettes' ? addPalShot(files) : ss === 'voice' ? addVoice(files) : addBm(files) }
   if (tab === 'learn') { e.preventDefault(); return addUploads(files) }
   if (tab !== 'add' || sub !== 'news') return;
   e.preventDefault(); addImages(files)
@@ -2946,6 +2947,117 @@ async function deletePop(btn, id) {
     if (files.length) await commitFiles(files, `rm-inbox: delete pop culture ${id}`);
     pops = pops.filter(c => c.id !== id); drawPop();
   } catch (e) { btn.disabled = false; msg('popListMsg', 'err', esc(e.message)) }
+}
+
+// ---------- voice shelf (editor 2026-12-08: "newspapers' front pages for the last 20 days plus Instagram pages … use them as a model …
+// add or replace monthly"). Writes Finance_Repo studio/voice/inbox/<id>/meta.json {id, kind, name, note, date, images, added, by,
+// pinned, archived, status} + 01.jpg … in one commit (contract: Finance_Repo studio/voice/README.md). The voice-coach studies it into
+// studio/VOICE.md (principles only); the engine owns status/studied/rotated; an upload older than 35 days rotates out unless pinned.
+var vcShots = [], vcs = [], vcKind = 'newspaper', vcF = 'live', vcThumb = {}, vcLoading = false;
+const VC_DAYS = 35;
+const validateVoice = () => { $('vcSave').disabled = !$('vcName').value.trim() || !vcShots.length };
+$('vcName').oninput = validateVoice;
+$('vcDate').value = istToday();
+$('vcKind').querySelectorAll('button').forEach(b => b.onclick = () => { vcKind = b.dataset.k; $('vcKind').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)) });
+async function addVoice(list) {
+  for (const f of [...list].filter(f => f.type.startsWith('image/'))) {
+    try { const blob = await compress(f); vcShots.push({ blob, url: URL.createObjectURL(blob) }) } catch { msg('vcMsg', 'err', `Couldn’t read ${esc(f.name || 'an image')}.`) }
+  }
+  drawVoiceShots(); validateVoice();
+}
+function drawVoiceShots() {
+  $('vcThumbs').innerHTML = vcShots.map((s, i) => `<div class="th"><img src="${s.url}" alt=""><div class="ctl"><span></span><button class="x" data-i="${i}" aria-label="Remove">×</button><span></span></div></div>`).join('');
+  $('vcThumbs').querySelectorAll('button').forEach(b => b.onclick = () => { URL.revokeObjectURL(vcShots[+b.dataset.i].url); vcShots.splice(+b.dataset.i, 1); drawVoiceShots(); validateVoice() });
+}
+$('vcDrop').onclick = e => { if (e.target.tagName !== 'INPUT') $('vcFiles').click() };
+$('vcFiles').onchange = () => { addVoice($('vcFiles').files); $('vcFiles').value = '' };
+['dragenter', 'dragover'].forEach(ev => $('vcDrop').addEventListener(ev, e => { e.preventDefault(); $('vcDrop').classList.add('over') }));
+['dragleave', 'drop'].forEach(ev => $('vcDrop').addEventListener(ev, e => { e.preventDefault(); $('vcDrop').classList.remove('over') }));
+$('vcDrop').addEventListener('drop', e => addVoice(e.dataTransfer.files));
+$('vcSave').onclick = async () => {
+  const btn = $('vcSave'), name = $('vcName').value.trim(); if (!name || !vcShots.length) return;
+  btn.disabled = true; clearMsg('vcMsg');
+  try {
+    const id = `${istStamp()}-${slugify(name).slice(0, 40) || 'page'}`, names = vcShots.map((_, i) => String(i + 1).padStart(2, '0') + '.jpg');
+    const istNow = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 19) + '+05:30';
+    const meta = { id, kind: vcKind, name, note: $('vcNote').value.trim(), date: $('vcDate').value || istToday(), images: names, added: istNow, by: 'rm-inbox', pinned: false, archived: false, status: 'new' };
+    const files = [];
+    for (let i = 0; i < vcShots.length; i++) files.push({ path: `studio/voice/inbox/${id}/${names[i]}`, b64: await readB64(vcShots[i].blob) });
+    files.push({ path: `studio/voice/inbox/${id}/meta.json`, b64: b64utf8(JSON.stringify(meta, null, 2) + '\n') });
+    await commitFiles(files, `rm-inbox: voice ${id}`, p => bar('vcBar', p));
+    vcShots.forEach(s => URL.revokeObjectURL(s.url)); vcShots = []; drawVoiceShots();
+    $('vcName').value = ''; $('vcNote').value = ''; validateVoice();
+    vcs.unshift({ ...meta, _p: `studio/voice/inbox/${id}/meta.json` }); vcF = 'live'; drawVoice();
+    msg('vcMsg', 'ok', 'Saved. The voice coach studies it at the next hourly run.');
+  } catch (e) { msg('vcMsg', 'err', esc(e.message)); btn.disabled = false }
+  bar('vcBar', null);
+};
+async function loadVoice() {
+  if (vcLoading || !cfg().tok) return; vcLoading = true;
+  try {
+    const { repo, branch } = cfg();
+    const tree = await api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+    const paths = tree.tree.filter(t => t.type === 'blob' && /^studio\/voice\/inbox\/[^/]+\/meta\.json$/.test(t.path)).map(t => t.path);
+    vcs = (await Promise.all(paths.map(async p => { const j = await jsonAt(p); return j && { ...j, _p: p } }))).filter(Boolean)
+      .sort((a, b) => (b.id || '').localeCompare(a.id || ''));
+    clearMsg('vcListMsg'); drawVoice();
+  } catch (e) { msg('vcListMsg', 'err', esc(e.message)) }
+  vcLoading = false;
+}
+function vcState(c) {           // same rules as Finance_Repo engine/voice.py (rotate: page date older than 35 days, unless pinned)
+  if (c.archived) return { k: 'out', t: c.rotated ? `Rotated out ${fmtDate(c.rotated.slice(0, 10))}` : 'Rotated out' };
+  const due = addDays(c.date || (c.added || '').slice(0, 10), VC_DAYS);
+  const st = c.status === 'studied' ? `Studied${c.studied ? ' ' + fmtDate(c.studied.slice(0, 10)) : ''}` : 'Waiting for the voice coach';
+  return { k: 'live', t: `${st} · ${c.pinned ? 'pinned' : 'rotates ' + fmtDate(due)}` };
+}
+function drawVoice() {
+  const F = [['live', 'On the shelf'], ['out', 'Rotated out']];
+  $('vcFilter').innerHTML = F.map(([k, n]) => `<button class="${vcF === k ? 'on' : ''}" data-f="${k}">${n} · ${vcs.filter(c => vcState(c).k === k).length}</button>`).join('');
+  $('vcFilter').querySelectorAll('button').forEach(b => b.onclick = () => { vcF = b.dataset.f; drawVoice() });
+  const shown = vcs.filter(c => vcState(c).k === vcF);
+  $('vcList').innerHTML = shown.map(c => {
+    const st = vcState(c), kind = c.kind === 'instagram' ? 'Instagram page' : 'Newspaper front page';
+    return `<div class="pop"><div class="pt" data-open="${esc(c.id)}">${esc((c.name || '?').trim().charAt(0).toUpperCase())}</div>
+      <div class="pb"><div class="pn">${esc(c.name)}</div><div class="pst">${kind} · ${fmtDate(c.date || '')} · ${(c.images || []).length} page(s)</div>
+      ${c.note ? `<div class="pnote">${esc(c.note)}</div>` : ''}<div class="pst ${c.status === 'studied' ? 'ready' : 'used'}">${esc(st.t)}</div>
+      <div class="pa"><button data-pin="${esc(c.id)}">${c.archived ? 'Bring back' : c.pinned ? 'Unpin' : 'Pin'}</button>${c.status !== 'studied' ? `<button class="del" data-del="${esc(c.id)}">Delete</button>` : ''}</div></div></div>`;
+  }).join('') || `<div class="empty">${vcs.length ? 'Nothing here.' : 'Nothing saved yet. Add front pages or Instagram pages above; with an empty shelf the writers write as usual.'}</div>`;
+  for (const c of shown) {
+    const el = $('vcList').querySelector(`[data-open="${CSS.escape(c.id)}"]`); if (!el || !(c.images || []).length) continue;
+    const set = u => { el.style.backgroundImage = `url(${u})`; el.textContent = '' };
+    if (vcThumb[c.id]) set(vcThumb[c.id]); else rawBlobUrl(`studio/voice/inbox/${c.id}/${c.images[0]}`).then(u => { if (u) { vcThumb[c.id] = u; set(u) } });
+    el.onclick = () => {
+      $('lbStrip').innerHTML = c.images.map((_, i) => `<img data-i="${i}" alt="">`).join(''); $('lightbox').classList.remove('hide');
+      c.images.forEach(async (n, i) => { const u = await rawBlobUrl(`studio/voice/inbox/${c.id}/${n}`); const im = $('lbStrip').querySelector(`[data-i="${i}"]`); if (u && im) im.src = u });
+    };
+  }
+  $('vcList').querySelectorAll('[data-pin]').forEach(b => b.onclick = () => pinVoice(b, b.dataset.pin));
+  $('vcList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteVoice(b, b.dataset.del));
+}
+async function pinVoice(btn, id) {     // Pin / Unpin; on a rotated-out page "Bring back" = pinned and back on the shelf. Re-reads at the head.
+  const c = vcs.find(x => x.id === id); if (!c) return;
+  btn.disabled = true;
+  try {
+    const { repo } = cfg();
+    await commitFiles([], `rm-inbox: voice ${id} → ${c.archived ? 'back, pinned' : c.pinned ? 'unpinned' : 'pinned'}`, null, async head => {
+      const j = JSON.parse(utf8b64((await api(`/repos/${repo}/contents/${c._p}?ref=${head}`)).content));
+      if (j.archived) { j.archived = false; j.pinned = true; delete j.rotated } else j.pinned = !j.pinned;
+      Object.keys(c).forEach(k => { if (k !== '_p') delete c[k] }); Object.assign(c, j);
+      return [{ path: c._p, b64: b64utf8(JSON.stringify(j, null, 2) + '\n') }];
+    });
+    vcF = vcState(c).k; drawVoice();
+  } catch (e) { btn.disabled = false; msg('vcListMsg', 'err', esc(e.message)) }
+}
+async function deleteVoice(btn, id) {
+  if (!armTap(btn, 'Sure?')) return;
+  btn.disabled = true;
+  try {
+    const { repo, branch } = cfg();
+    const tree = await api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+    const files = tree.tree.filter(t => t.type === 'blob' && t.path.startsWith(`studio/voice/inbox/${id}/`)).map(t => ({ path: t.path, del: true }));
+    if (files.length) await commitFiles(files, `rm-inbox: delete voice ${id}`);
+    vcs = vcs.filter(c => c.id !== id); drawVoice();
+  } catch (e) { btn.disabled = false; msg('vcListMsg', 'err', esc(e.message)) }
 }
 
 // ---------- palette library (editor 2026-11-29: "install a section of colour palette which has been downloaded by agent · a button
