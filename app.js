@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-08a';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-08b';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -1881,8 +1881,9 @@ document.addEventListener('click', async e => {
   const [kind, ...rest] = key.split(':'), slug = rest.join(':');
   box.innerHTML = '<div class="hint">Reading the audit…</div>';
   try {
-    const f = auditFailures(await fileText(AUDIT_PATH[kind](slug)));
-    const row = (x, cls) => `<li class="${cls}"><b>${esc(x.name)}</b>${x.got ? `<span class="got">${esc(x.got)}</span>` : ''}${x.want ? `<span class="want">Needs: ${esc(x.want)}</span>` : ''}</li>`;
+    const [f, lessons] = await Promise.all([fileText(AUDIT_PATH[kind](slug)).then(auditFailures), fileText('studio/LESSONS.md').catch(() => '')]);
+    const seen = {}; lessons.split('\n').forEach(l => { const m = l.match(/^## (.+?) — failed in (\d+) of the last (\d+) posts/); if (m) seen[m[1]] = `${m[2]} of the last ${m[3]} posts` });
+    const row = (x, cls) => `<li class="${cls}"><b>${esc(x.name)}</b>${x.got ? `<span class="got">${esc(x.got)}</span>` : ''}${x.want ? `<span class="want">Needs: ${esc(x.want)}</span>` : ''}${seen[x.name] ? `<span class="seen">Seen in ${esc(seen[x.name])} · the builders now get a lesson for it</span>` : ''}</li>`;
     box.innerHTML = (f.bad.length ? `<div class="ah">${esc(f.head)} — what failed:</div><ul>${f.bad.map(x => row(x, 'f')).join('')}</ul>` : `<div class="ah">${esc(f.head || 'No audit result')} — no failed gate listed in the audit file.</div>`)
       + (f.warn.length ? `<details><summary>${f.warn.length} warning${f.warn.length > 1 ? 's' : ''}</summary><ul>${f.warn.map(x => row(x, 'w')).join('')}</ul></details>` : '');
     box.dataset.loaded = '1';
@@ -3297,8 +3298,53 @@ chatInit();
 let gates = null;
 async function loadGates() {
   try { gates = JSON.parse(await fileText('studio/gates.json')) } catch (e) { $('gtBody').innerHTML = `<div class="card"><div class="empty">Couldn't read the checks: ${esc(e.message)}</div></div>`; return }
+  props = await loadProposals();
   drawGates();
 }
+// Rule proposals (editor 2026-12-08: "when the audit fails … it learns why it failed and it improves on those automatically and
+// modifies its rules"): Finance_Repo engine/audit_learn.py writes studio/rule-proposals/<id>.json; nothing changes until the
+// editor taps Accept. Accept on a "taste" proposal moves the check in studio/gates.json in the same commit; an accepted engine
+// request is filed into studio/requests.md by the engine's next review.
+let props = [];
+async function loadProposals() {
+  const { repo, branch } = cfg();
+  try {
+    const list = await api(`/repos/${repo}/contents/studio/rule-proposals?ref=${encodeURIComponent(branch)}`);
+    const files = (Array.isArray(list) ? list : []).filter(f => f.name.endsWith('.json'));
+    return (await Promise.all(files.map(f => fileText(f.path).then(JSON.parse).catch(() => null)))).filter(Boolean);
+  } catch (e) { return [] }
+}
+function propsHtml() {
+  const pend = props.filter(p => p.status === 'pending'), done = props.filter(p => p.status !== 'pending');
+  const KIND = { taste: 'Make it a taste note', engine: 'Engine fix needed' };
+  return `<div class="card"><h2 style="margin:0">Rule proposals from failed audits</h2><p class="hint" style="margin:4px 0 6px">The audit learns from its failures and suggests rule changes. Nothing changes until you accept.${done.length ? ` · ${done.length} answered` : ''}</p>${pend.length ? pend.map(p => `<div class="gt"><div class="b"><div class="n">${esc(p.gate)}<span class="gtag ${p.kind === 'taste' ? 'taste' : 'floor'}">${esc(KIND[p.kind] || p.kind)}</span></div><div class="e">${esc(p.why)}</div></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><button class="btn primary small" type="button" data-prop="${esc(p.id)}|accepted">Accept</button><button class="btn ghost small" type="button" data-prop="${esc(p.id)}|rejected">Reject</button></div></div>`).join('') : '<div class="empty">No proposals right now.</div>'}</div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-prop]'); if (!b) return;
+  const [id, status] = b.dataset.prop.split('|'), p = props.find(x => x.id === id); if (!p) return;
+  b.disabled = true; b.textContent = 'Saving…';
+  try {
+    const { repo } = cfg();
+    await commitFiles([], `rm-inbox: rule proposal ${id} → ${status}`, null, async head => {
+      const read = async path => JSON.parse(utf8b64((await api(`/repos/${repo}/contents/${path}?ref=${head}`)).content));
+      const path = `studio/rule-proposals/${id}.json`, j = await read(path);
+      Object.assign(j, { status, answered: new Date().toISOString(), by: 'rm-inbox' });
+      const out = [{ path, b64: b64utf8(JSON.stringify(j, null, 1) + '\n') }];
+      if (status === 'accepted' && j.kind === 'taste') {
+        const g = await read('studio/gates.json');
+        for (const kind of ['carousel', 'poster']) if ((g['explain_' + kind] || {})[j.gate] != null || kind === 'carousel' && !(g.explain_poster || {})[j.gate]) {
+          const L = new Set(g[kind + '_taste'] || []); L.add(j.gate); g[kind + '_taste'] = [...L] }
+        gates = g; j.applied = 'studio/gates.json';
+        out[0].b64 = b64utf8(JSON.stringify(j, null, 1) + '\n');
+        out.push({ path: 'studio/gates.json', b64: b64utf8(JSON.stringify(g, null, 1) + '\n') });
+      }
+      Object.assign(p, j);
+      return out;
+    });
+    drawGates(); msg('gtMsg', 'ok', status === 'rejected' ? `Rejected — “${esc(p.gate)}” stays as it is and won't be proposed again.` : p.kind === 'taste' ? `Accepted — “${esc(p.gate)}” is now a taste note, from the next post.` : `Accepted — filed as an engine request for the next maintenance session.`);
+  } catch (err) { b.disabled = false; b.textContent = status === 'accepted' ? 'Accept' : 'Reject'; msg('gtMsg', 'err', esc(err.message)) }
+});
 function drawGates() {
   const part = (kind, title, sub) => {
     const ex = gates['explain_' + kind] || {}, taste = new Set(gates[kind + '_taste'] || []);
@@ -3309,7 +3355,7 @@ function drawGates() {
       return `<div class="gt"><div class="b"><div class="n">${esc(n)}<span class="gtag ${t ? 'taste' : 'floor'}">${t ? 'TASTE' : 'FLOOR'}</span></div><div class="e">${esc(ex[n])}</div></div>
         <button class="btn ghost small" type="button" data-gmove="${kind}|${esc(n)}">${t ? 'Make floor' : 'Make taste'}</button></div>` }).join('')}</div>`;
   };
-  $('gtBody').innerHTML = part('carousel', 'Carousel checks', 'every slide of every carousel') + part('poster', 'Cover & poster checks', 'the cover poster and single posters');
+  $('gtBody').innerHTML = propsHtml() + part('carousel', 'Carousel checks', 'every slide of every carousel') + part('poster', 'Cover & poster checks', 'the cover poster and single posters');
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-gmove]'); if (!b || !gates) return;
