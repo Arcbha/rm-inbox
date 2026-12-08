@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-05b';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-08a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -18,6 +18,16 @@ const ACCT_ORDER = ['main', 'B', 'A'];
 const cfg = () => ({ tok: store.get(K.tok), repo: store.get(K.repo) || 'Arcbha/Finance_Repo', branch: store.get(K.branch) || 'main' });
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
+// DD-MM-YYYY everywhere in the app (editor 2026-12-08: "Change DD-MM-YYYY format everywhere in the app"), in IST.
+// A bare YYYY-MM-DD is a calendar day (no time zone shift); anything else is an instant shown on the IST calendar.
+const DMY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' });
+const dmy = v => {
+  if (v == null || v === '') return '';
+  const m = typeof v === 'string' && v.match(/^(\d{4})-(\d{2})-(\d{2})$/); if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  const d = v instanceof Date ? v : new Date(v); if (isNaN(d)) return String(v);
+  const p = Object.fromEntries(DMY.formatToParts(d).map(x => [x.type, x.value])); return `${p.day}-${p.month}-${p.year}` };
+// a date-time string written by the studio ("2026-12-09 07:00", "2026-12-09T07:00") shown as "09-12-2026 07:00"
+const dmyText = s => String(s ?? '').replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3-$2-$1').replace(/(\d{4})T(\d{2}:\d{2})/, '$1 $2');
 const slugify = s => s.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
 const tagList = s => s.split(',').map(t => t.trim()).filter(Boolean);
 const b64utf8 = s => btoa(unescape(encodeURIComponent(s)));
@@ -603,7 +613,7 @@ const subOf = g => { const v = store.get('rm.sub.' + g); return SUBS[g].includes
 // Finance_Repo's usage Action (every 3 h, after every build, and on Refresh) writes usage.json on the `usage` branch:
 // per account the 5-hour window and the weekly limit as % left + reset time. Plans have no token count, only these.
 const ist = iso => { const d = new Date(iso), t = d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
-  const day = d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }), today = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+  const day = dmy(d), today = dmy(new Date());
   return day === today ? t : `${day}, ${t}` };
 const inT = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : m < 2880 ? `in ${Math.floor(m / 60)} h ${m % 60} min` : `in ${Math.round(m / 1440)} days` };
 let usageAt = 0, lastUsage = null, lastCodexUsage = null, lastDeepSeekUsage = null;
@@ -879,8 +889,7 @@ async function monthlyAnalytics(start, end) {
 }
 function renderAnalytics() {
   const period = analyticsPeriod(Number($('analyticsPeriod').value));
-  const date = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
-  $('analyticsDates').textContent = `${date.formatRange(period[0], period[1] - 1)} · IST`;
+  $('analyticsDates').textContent = `${dmy(period[0])} – ${dmy(period[1] - 1)} · IST`;
   const format = $('analyticsFormat').value;
   const posts = postAnalytics(analyticsRuns, period, format);
   const actionRuns = analyticsRuns.filter(run => {
@@ -908,7 +917,7 @@ function renderAnalytics() {
       return analyticsTile(key, metric, average, averageImageSpend);
     }).join('')}</dl>${analyticsByAction(actionRuns)}` : '<div class="empty">No tracked activity in this period.</div>';
   $('analyticsPosts').innerHTML = posts.map(post => `<article class="card analytics-post">
-    <h3>${esc(post.title || post.slug)}</h3><p class="hint">${esc(date.format(post.at))} · ${post.count} ${post.count === 1 ? 'build' : 'builds'}${post.status && post.status !== 'done' ? ` · ${esc(post.status)}` : ''}</p>
+    <h3>${esc(post.title || post.slug)}</h3><p class="hint">${esc(dmy(post.at))} · ${post.count} ${post.count === 1 ? 'build' : 'builds'}${post.status && post.status !== 'done' ? ` · ${esc(post.status)}` : ''}</p>
     ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key, post.count))).join('')}</dl>` : '<p class="hint analytics-help">No model readings for this post.</p>'}
     ${analyticsAttempts(post)}</article>`).join('');
 }
@@ -1606,13 +1615,13 @@ function wirePic(r) { const el = picOf(r.slug); if (el) el.onclick = () => playR
 function drawReels() {
   $('reelCount').textContent = `${reels.length} reel${reels.length === 1 ? '' : 's'}`;
   const ago = iso => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago` };
-  const st = v => v === 'PASS' ? `<b class="ok">PASS</b>` : v === '—' ? '—' : `<b class="bad">${esc(v)}</b>`;
+  const st = (v, slug) => v === 'PASS' ? `<b class="ok">PASS</b>` : v === '—' ? '—' : slug ? auditBtn(v, 'reel', slug) : `<b class="bad">${esc(v)}</b>`;
   $('reelGrid').innerHTML = reels.map(r => `<div class="ref reel">
       ${picHtml(r)}
       <div class="body"><div class="note" style="font-size:14px">${esc(r.slug)}</div>
         <div class="tagrow" style="margin-top:2px"><span class="tag">${esc(THEME[r.theme] || r.theme)}</span><span class="tag">${r.captions === 'play' ? 'subtitle play' : 'captions'}</span>${r.section ? `<span class="tag" style="background:var(--brand);color:#fff;box-shadow:none">${esc(r.section)}</span>` : ''}${r.moves ? `<span class="tag">${r.moves} camera</span>` : ''}</div>
         ${r.angle ? `<div class="id" style="margin-top:8px;word-break:normal">${esc(r.angle)}</div>` : ''}
-        <div class="meta"><span>${r.duration}s · audit ${st(r.audit)} · critic ${st(r.critic)}</span></div>
+        <div class="meta"><span>${r.duration}s · audit ${st(r.audit, r.slug)} · critic ${st(r.critic)}</span></div>${auditBox('reel', r.slug)}
         <div class="meta" style="margin-top:4px"><span>${ago(r.rendered)} · ${r.mb} MB</span><a href="#" data-dl="${esc(r.slug)}">Save ↓</a></div><div class="meta" style="margin-top:4px">${costTag(r) || '<span class="cost">Claude use: not recorded</span>'}</div>
         <div class="acts" style="display:flex;margin-top:8px"><button class="btn ghost small danger" data-pdel="${esc(r.slug)}" style="flex:1">Delete</button></div></div></div>`).join('') || '<div class="card empty">Nothing rendered yet.</div>';
   reels.forEach(wirePic);
@@ -1798,7 +1807,7 @@ async function rawFile(path, type) {               // a repo file as a typed Blo
   return new Blob([await r.arrayBuffer()], { type });
 }
 // creation time on every post (editor 2026-11-28: "put a creation time against a post in studio") — IST, e.g. "27 Nov, 7:36 pm"
-const whenIST = iso => { try { const d = new Date(iso); return `${d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })}` } catch { return iso } };
+const whenIST = iso => { try { const d = new Date(iso); return `${dmy(d)}, ${d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })}` } catch { return iso } };
 // session cost of a backend run (editor 2026-11-30: "54% of Claude session was consumed to do this") — build_now.py stores it as
 // entry.cost {session_pct, account, accounts, total_pct?, runs?, tokens?, minutes?}; Finance_Repo studio/schedule/README.md § Session cost
 const acctShort = l => (ACCT[l] || 'account ' + l).replace(/^Account /, '');
@@ -1845,17 +1854,51 @@ document.addEventListener('keydown', e => {
   const mid = innerHeight / 2, near = focus || strips.find(sp => { const r = sp.getBoundingClientRect(); return r.top < mid && r.bottom > mid }) || strips.find(sp => { const r = sp.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight });
   if (near) { e.preventDefault(); stripGo(near, stripAt(near) + d) }
 });
+// a failed audit is a link (editor 2026-12-08: "when Audit is failed, it should be clickable text so that I can find out why it
+// got failed"): tap → the audit file is read from Finance_Repo and its failed gates are listed, each with what the gate wants.
+const AUDIT_PATH = { carousel: s => `studio/carousels/${s}/audit.txt`, poster: s => `studio/posters/${s}/audit.txt`, reel: s => `studio/reels/${s}/audit/style.txt` };
+const auditKey = (kind, slug) => `${kind}:${slug}`;
+const auditBtn = (v, kind, slug) => `<button type="button" class="auditlink bad" data-audit="${esc(auditKey(kind, slug))}" aria-expanded="false">${esc(v || 'FAIL')} · why? ▾</button>`;
+const auditBox = (kind, slug) => `<div class="auditwhy hide" data-auditbox="${esc(auditKey(kind, slug))}"></div>`;
+function auditFailures(txt) {
+  const lines = txt.split('\n'), head = (lines[0] || '').trim(), bad = [], warn = [];
+  for (const l of lines) {
+    const m = l.match(/^\s*([✗⚠])\s+(.+)$/); if (!m) continue;
+    // carousel "Name · got · want …" · poster "Name: got" · reel "Name: got  (target …)"
+    const t = m[2], cut = t.indexOf(' · ') > -1 && (t.indexOf(': ') < 0 || t.indexOf(' · ') < t.indexOf(': ')) ? [t.indexOf(' · '), 3] : t.indexOf(': ') > -1 ? [t.indexOf(': '), 2] : [t.length, 0];
+    const name = t.slice(0, cut[0]), body = t.slice(cut[0] + cut[1]);
+    const w = body.match(/^(.*?) · want (.*)$/s) || body.match(/^(.*?)\s+\(target (.*)\)$/s);
+    (m[1] === '✗' ? bad : warn).push({ name: name.trim(), got: (w ? w[1] : body).trim(), want: (w ? w[2] : '').trim() });
+  }
+  return { head, bad, warn };
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-audit]'); if (!b) return;
+  e.preventDefault();
+  const key = b.dataset.audit, box = document.querySelector(`[data-auditbox="${CSS.escape(key)}"]`); if (!box) return;
+  const open = box.classList.toggle('hide') === false; b.setAttribute('aria-expanded', String(open)); b.textContent = b.textContent.replace(/[▾▴]$/, open ? '▴' : '▾');
+  if (!open || box.dataset.loaded) return;
+  const [kind, ...rest] = key.split(':'), slug = rest.join(':');
+  box.innerHTML = '<div class="hint">Reading the audit…</div>';
+  try {
+    const f = auditFailures(await fileText(AUDIT_PATH[kind](slug)));
+    const row = (x, cls) => `<li class="${cls}"><b>${esc(x.name)}</b>${x.got ? `<span class="got">${esc(x.got)}</span>` : ''}${x.want ? `<span class="want">Needs: ${esc(x.want)}</span>` : ''}</li>`;
+    box.innerHTML = (f.bad.length ? `<div class="ah">${esc(f.head)} — what failed:</div><ul>${f.bad.map(x => row(x, 'f')).join('')}</ul>` : `<div class="ah">${esc(f.head || 'No audit result')} — no failed gate listed in the audit file.</div>`)
+      + (f.warn.length ? `<details><summary>${f.warn.length} warning${f.warn.length > 1 ? 's' : ''}</summary><ul>${f.warn.map(x => row(x, 'w')).join('')}</ul></details>` : '');
+    box.dataset.loaded = '1';
+  } catch (err) { box.innerHTML = `<div class="hint bad">${err.status === 404 ? 'No audit file for this post yet.' : esc(err.message || 'Could not read the audit.')}</div>` }
+});
 function drawCarousels() {
   $('carWrap').classList.toggle('hide', !cars.length);
   $('carCount').textContent = cars.length || '';
-  const st = v => v === 'PASS' ? '<b class="ok">PASS</b>' : v === 'CHOOSE' ? '<b>choose a cover option below</b>' : `<b class="bad">${esc(v || '—')}</b>`;
+  const st = (v, c) => v === 'PASS' ? '<b class="ok">PASS</b>' : v === 'CHOOSE' ? '<b>choose a cover option below</b>' : auditBtn(v, c.kind === 'poster' ? 'poster' : 'carousel', c.slug);
   $('carGrid').innerHTML = cars.map((c, ci) => `<div class="ref car">
       <div class="cw"><div class="strip" data-car="${ci}" tabindex="0" aria-label="Slides of ${esc(c.title || c.slug)}">${c.slides.map((s, i) => `<div class="sl" data-ci="${ci}" data-si="${i}">${s.type === 'video' ? '<span class="vtag">VIDEO</span><button class="play" type="button" aria-label="Play">▶</button>' : ''}</div>`).join('')}</div>
         ${c.slides.length > 1 ? `<span class="scnt" data-cnt="${ci}">1 / ${c.slides.length}</span><button class="snav prev" type="button" data-snav="${ci}:-1" aria-label="Previous slide" disabled>‹</button><button class="snav next" type="button" data-snav="${ci}:1" aria-label="Next slide">›</button>` : ''}</div>
       <div class="dots" data-dots="${ci}">${c.slides.map((_, i) => `<button type="button" class="${i ? '' : 'on'}" data-sgo="${ci}:${i}" aria-label="Slide ${i + 1}"></button>`).join('')}</div>
       <div class="body"><div class="note" style="font-size:15px">${esc(c.title || c.slug)}</div>
         <div class="tagrow" style="margin-top:2px"><span class="tag">${c.slides.length} slides</span></div>
-        <div class="meta"><span>${esc(c.slug)} · audit ${st(c.audit)}</span></div>
+        <div class="meta"><span>${esc(c.slug)} · audit ${st(c.audit, c)}</span></div>${auditBox(c.kind === 'poster' ? 'poster' : 'carousel', c.slug)}
         <div class="meta"><span>${c.created ? `Created ${esc(whenIST(c.created))}` : ''}${c.rendered && c.rendered !== c.created ? `${c.created ? ' · ' : ''}updated ${esc(whenIST(c.rendered))}` : ''}${c.postDate ? ` · posts ${esc(fmtDate(c.postDate))}` : ''}</span></div><div class="meta" style="margin-top:4px">${costTag(c) || '<span class="cost">Claude use: not recorded</span>'}</div>
         <div class="acts"><button class="btn ghost small danger" data-pdel="${esc(c.slug)}" style="flex:none">Delete</button><button class="btn primary small" data-share="${ci}">${c.slides.length > 3 ? 'Save for Instagram' : ready[cars[ci].slug + cars[ci].rendered] ? `Open share sheet · ${cars[ci].slides.length} ready` : 'Post to Instagram'}</button>${c.caption ? `<button class="btn ghost small" data-cap="${ci}">Copy caption</button>` : ''}</div>
         <div class="acts${c.slides.length > 3 ? ' hide' : ''}"><button class="btn ghost small" data-save="${ci}" style="flex:1">Save to phone (1080×1350)</button></div>
@@ -2002,7 +2045,7 @@ async function loadLibrary() {
   } catch (e) { $('libCount').textContent = ''; msg('libMsg', 'err', e.status === 404 ? 'No library yet — add a reference first.' : esc(e.message)) }
 }
 const addedAt = c => Date.parse(c.added || c.downloaded || '') || 0;
-const fmtDay = c => { const t = addedAt(c); return t ? new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '' };
+const fmtDay = c => { const t = addedAt(c); return t ? dmy(t) : '' };
 function drawLibrary() {
   const q = $('libQ').value.trim().toLowerCase();
   const tagsOf = c => [...new Set([...(c.tags || []), ...(c.tags_studier || [])])];
@@ -2076,7 +2119,7 @@ $('upLearnWrap').innerHTML = learnSelect('auto', 'id="upLearn"');
 // (engine/schedule.py ingest); the RM scheduler task runs them. Contract: Finance_Repo studio/schedule/README.md.
 const istDay = (plus = 0) => new Date(Date.now() + 5.5 * 3600e3 + plus * 864e5).toISOString().slice(0, 10);
 const jsonAt = p => fileText(p).then(JSON.parse).catch(() => null);
-const fmtDate = d => { try { return new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) } catch { return d } };
+const fmtDate = d => dmy(String(d || '').length > 10 ? d : String(d || '').slice(0, 10));
 const USE_AS = { cover: 'cover', wild: 'WILD slide', slide: 'a slide', any: 'Claude decides' };
 const KIND_NAME = { carousel: 'Carousel', poster: 'Poster', reel: 'Reel', premarket: 'Pre-market post', postmarket: 'Post-market post', custom: 'Custom', continue: 'Chat run, continued' };
 const SLOT_NAME = { premarket: 'pre-market post', postmarket: 'post-market post', any: 'any post' };
@@ -2385,7 +2428,7 @@ async function fillHistory(list) {
 function drawBrief(b, path) {
   nowBrief = { b, path };
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return '' } };
-  $('nowBrief').innerHTML = `<details class="hist latest"><summary><span class="when">${esc(b.date)} · ${esc(b.time_ist)} IST · ${esc(b.market_phase)}</span><b>${esc(b.headline || '')}</b><span class="more">Show the ${(b.points || []).length} points ▼</span></summary>
+  $('nowBrief').innerHTML = `<details class="hist latest"><summary><span class="when">${esc(fmtDate(b.date))} · ${esc(b.time_ist)} IST · ${esc(b.market_phase)}</span><b>${esc(b.headline || '')}</b><span class="more">Show the ${(b.points || []).length} points ▼</span></summary>
     <ol>${(b.points || []).map(p => `<li><b>${esc(p.title)}</b><div class="w">${esc(p.what)}</div><div class="y">${esc(p.why)}</div>
       ${(p.watch || []).length ? `<div class="tagrow" style="margin-top:4px">${p.watch.map(w => `<span class="tag">${esc(w)}</span>`).join('')}</div>` : ''}
       <div class="srcs">${(p.sources || []).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.outlet || host(s.url))} ↗</a>`).join('')}</div></li>`).join('')}</ol>
@@ -2487,12 +2530,12 @@ function drawUpcoming(items, queued, builds = []) {
     rows.push({ at: m.added, html: item(DOT[m.status] ?? 'wait', `Build now · ${esc(KIND_NAME[m.kind] || m.kind)} · ${esc(m.slug)}`,
       `${BW[m.status] || esc(m.status)}${m.verdict ? ' · ' + esc(m.verdict.slice(0, 60)) : ''}`, m.error ? `<div class="e">${esc(m.error)}</div>` : '') }) }
   if (builds.some(x => ['pending', 'running'].includes(x.m.status)) && store.get(K.tab) === 'add') { clearTimeout(nowTimer); nowTimer = setTimeout(loadPlan, 30000) }
-  for (const x of queued) rows.push({ at: x.m.run_at, html: item(x.err ? 'err' : 'wait', `${esc(KIND_NAME[x.m.kind] || x.m.kind)} · ${esc(x.m.run_at)} IST`,
+  for (const x of queued) rows.push({ at: x.m.run_at, html: item(x.err ? 'err' : 'wait', `${esc(KIND_NAME[x.m.kind] || x.m.kind)} · ${esc(dmyText(x.m.run_at))} IST`,
       x.err ? 'Couldn’t schedule it — remove and try again (needs a date and time).' : 'Saved · the studio files it within a minute',
       `${x.m.brief ? `<div class="s">“${esc(x.m.brief.slice(0, 90))}”</div>` : ''}<div class="acts"><button class="btn ghost small danger" data-sq="${esc(x.p)}">Remove</button></div>`) });
   for (const x of items.sort((a, b) => (a.m.run_at || '').localeCompare(b.m.run_at || ''))) {
     const m = x.m, when = (m.run_at || '').replace('T', ' ').slice(0, 16);
-    rows.push({ at: m.run_at, html: item(DOT[m.status] ?? 'wait', `${esc(KIND_NAME[m.kind] || m.kind)} · ${esc(when)} IST${m.slug ? ' · ' + esc(m.slug) : ''}`,
+    rows.push({ at: m.run_at, html: item(DOT[m.status] ?? 'wait', `${esc(KIND_NAME[m.kind] || m.kind)} · ${esc(dmyText(when))} IST${m.slug ? ' · ' + esc(m.slug) : ''}`,
       `${WORD[m.status] || esc(m.status)}${m.links && m.links.length ? ` · ${m.links.length} link${m.links.length > 1 ? 's' : ''}` : ''}${(m.artwork || []).length ? ` · ${m.artwork.length} artwork` : ''}${m.error ? ' · ' + esc(m.error) : ''}`,
       `${m.brief ? `<div class="s">“${esc(m.brief.slice(0, 90))}”</div>` : ''}${m.status === 'pending' ? `<div class="acts"><button class="btn ghost small danger" data-cancel="${esc(x.p)}">Cancel</button></div>` : ''}`) });
   }
@@ -2600,7 +2643,7 @@ function drawBookmarks() {
   const NAME = { ig: 'Instagram', yt: 'YouTube', x: 'X', web: 'Link', shot: 'Picture' };
   $('bmGrid').innerHTML = shown.map(b => {
     const host = (() => { try { return new URL(b.url).hostname.replace(/^www\./, '') } catch { return '' } })();
-    const day = new Date(b.added).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    const day = dmy(b.added);
     const on = bmSel && bmSel.has(b.id);
     const noteHtml = bmSel ? (b.note ? `<div class="nt">${esc(b.note)}</div>` : '')
       : bmEdit === b.id ? `<textarea data-note="${esc(b.id)}" enterkeyhint="done" placeholder="How you'd use it — Claude listens, then decides">${esc(b.note || '')}</textarea><div class="ne"><button data-ncancel>Cancel</button><button data-nsave="${esc(b.id)}">Save</button></div>`

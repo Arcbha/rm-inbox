@@ -232,6 +232,12 @@ input[type=file]::file-selector-button{font:inherit;font-weight:600;color:var(--
 @media (min-width:720px){.reels{grid-template-columns:1fr 1fr 1fr}}
 .slim{justify-content:space-between;margin:0 4px 12px}
 .ok{color:var(--gain)}.bad{color:var(--loss)}
+/* tappable failed audit (editor 2026-12-08) */
+.auditlink{font:inherit;font-weight:700;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.auditwhy{margin-top:6px;padding:10px 12px;border-radius:10px;background:rgba(255,59,48,.06);font-size:13px;line-height:1.4}
+.auditwhy .ah{font-weight:700;margin-bottom:4px}.auditwhy ul{margin:0;padding-left:18px}.auditwhy li{margin:6px 0}
+.auditwhy li span{display:block;color:var(--sub);word-break:break-word}.auditwhy li .want{color:inherit;opacity:.85}
+.auditwhy details{margin-top:6px}.auditwhy summary{cursor:pointer;font-weight:600}
 /* plan tab: morning post, artwork shelf, scheduled posts */
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .two>div{min-width:0}
