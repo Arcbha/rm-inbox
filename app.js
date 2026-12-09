@@ -27,7 +27,7 @@ const dmy = v => {
   const d = v instanceof Date ? v : new Date(v); if (isNaN(d)) return String(v);
   const p = Object.fromEntries(DMY.formatToParts(d).map(x => [x.type, x.value])); return `${p.day}-${p.month}-${p.year}` };
 // a date-time string written by the studio ("2026-12-09 07:00", "2026-12-09T07:00") shown as "09-12-2026 07:00"
-const dmyText = s => String(s ?? '').replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3-$2-$1').replace(/(\d{4})T(\d{2}:\d{2})/, '$1 $2');
+const dmyText = s => String(s ?? '').replace(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g, '$3-$2-$1').replace(/(\d{4})T(\d{2}:\d{2})/, '$1 $2');
 const slugify = s => s.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
 const tagList = s => s.split(',').map(t => t.trim()).filter(Boolean);
 const b64utf8 = s => btoa(unescape(encodeURIComponent(s)));
@@ -3484,3 +3484,19 @@ document.addEventListener('click', async e => {
     drawGates(); msg('gtMsg', 'ok', `“${esc(name)}” is now ${toTaste ? 'taste (a note, never blocks)' : 'floor (blocks the post)'} — from the next post.`);
   } catch (err) { b.disabled = false; b.textContent = toTaste ? 'Make taste' : 'Make floor'; msg('gtMsg', 'err', esc(err.message)) }
 });
+
+// DD-MM-YYYY on every screen (editor 2026-12-09: the live bar, the bell and "some places" still showed YYYY-MM-DD — slugs, studio notes,
+// errors, verdicts). Free text from the studio and post slugs carry ISO dates, so one sweep rewrites any visible text node; inputs,
+// textareas, code and anything marked data-raw keep their value, and ids in attributes are untouched.
+(() => {
+  const ISO = /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g, SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'CODE', 'PRE', 'OPTION']);
+  const fix = root => {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => ISO.test(n.nodeValue) && !(ISO.lastIndex = 0) && n.parentElement && !SKIP.has(n.parentElement.tagName) && !n.parentElement.closest('[data-raw]') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    const hits = []; while (w.nextNode()) hits.push(w.currentNode);
+    for (const n of hits) n.nodeValue = n.nodeValue.replace(ISO, '$3-$2-$1').replace(/(\d{4})T(\d{2}:\d{2})/, '$1 $2');
+  };
+  let queued = false;
+  const run = () => { queued = false; mo.disconnect(); try { fix(document.body) } finally { mo.observe(document.body, { childList: true, subtree: true, characterData: true }) } };
+  const mo = new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(run) } });
+  run();
+})();
