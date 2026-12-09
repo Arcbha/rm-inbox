@@ -2955,8 +2955,45 @@ async function deletePop(btn, id) {
 // studio/VOICE.md (principles only); the engine owns status/studied/rotated; an upload older than 35 days rotates out unless pinned.
 var vcShots = [], vcs = [], vcKind = 'newspaper', vcF = 'live', vcThumb = {}, vcLoading = false;
 const VC_DAYS = 35;
-const validateVoice = () => { $('vcSave').disabled = !vcShots.length };   // upload only (editor 2026-12-09): no name, date or note fields
-$('vcKind').querySelectorAll('button').forEach(b => b.onclick = () => { vcKind = b.dataset.k; $('vcKind').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)) });
+const validateVoice = () => { $('vcSave').disabled = vcKind === 'headline' ? !$('vcHead').value.trim() : !vcShots.length };   // upload only (editor 2026-12-09): no name, date or note fields
+$('vcKind').querySelectorAll('button').forEach(b => b.onclick = () => {
+  vcKind = b.dataset.k; $('vcKind').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  $('vcShotBox').classList.toggle('hide', vcKind === 'headline'); $('vcHeadBox').classList.toggle('hide', vcKind !== 'headline');
+  if (vcKind === 'headline') vcF = 'mine'; else if (vcF === 'mine') vcF = 'live';
+  validateVoice(); drawVoice();
+});
+$('vcHead').oninput = validateVoice;
+// the editor's own headlines (editor 2026-12-09: "a manual headline saving mechanism … an inventory for choosing when its
+// applicable/contextual") → Finance_Repo studio/voice/headlines.json {headlines: [{id, text, note, added, by, used}]}; re-read at the head
+const VH_PATH = 'studio/voice/headlines.json';
+var vhs = [];
+async function editHeadlines(message, change) {
+  const { repo } = cfg();
+  await commitFiles([], message, null, async head => {
+    let j = { headlines: [] };
+    try { j = JSON.parse(utf8b64((await api(`/repos/${repo}/contents/${VH_PATH}?ref=${head}`)).content)) } catch (e) { if (e.status && e.status !== 404) throw e }
+    j.headlines = change(j.headlines || []); vhs = j.headlines;
+    return [{ path: VH_PATH, b64: b64utf8(JSON.stringify(j, null, 2) + '\n') }];
+  });
+}
+async function saveHeadline() {
+  const btn = $('vcSave'), text = $('vcHead').value.trim().replace(/\s+/g, ' '), note = $('vcHNote').value.trim();
+  if (!text) return; btn.disabled = true; clearMsg('vcMsg');
+  try {
+    const istNow = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 19) + '+05:30';
+    const h = { id: `${istStamp()}-${slugify(text).slice(0, 32) || 'headline'}`, text, note, added: istNow, by: 'rm-inbox', used: [] };
+    await editHeadlines(`rm-inbox: headline ${h.id}`, hs => [h, ...hs.filter(x => x.id !== h.id)]);
+    $('vcHead').value = ''; $('vcHNote').value = ''; vcF = 'mine'; drawVoice();
+    msg('vcMsg', 'ok', 'Saved. The writers consider it on the next post where it fits.');
+  } catch (e) { msg('vcMsg', 'err', esc(e.message)) }
+  validateVoice();
+}
+async function deleteHeadline(btn, id) {
+  if (!armTap(btn, 'Sure?')) return;
+  btn.disabled = true;
+  try { await editHeadlines(`rm-inbox: delete headline ${id}`, hs => hs.filter(x => x.id !== id)); drawVoice() }
+  catch (e) { btn.disabled = false; msg('vcListMsg', 'err', esc(e.message)) }
+}
 async function addVoice(list) {
   for (const f of [...list].filter(f => f.type.startsWith('image/'))) {
     try { const blob = await compress(f); vcShots.push({ blob, url: URL.createObjectURL(blob) }) } catch { msg('vcMsg', 'err', `Couldn’t read ${esc(f.name || 'an image')}.`) }
@@ -2973,6 +3010,7 @@ $('vcFiles').onchange = () => { addVoice($('vcFiles').files); $('vcFiles').value
 ['dragleave', 'drop'].forEach(ev => $('vcDrop').addEventListener(ev, e => { e.preventDefault(); $('vcDrop').classList.remove('over') }));
 $('vcDrop').addEventListener('drop', e => addVoice(e.dataTransfer.files));
 $('vcSave').onclick = async () => {
+  if (vcKind === 'headline') return saveHeadline();
   const btn = $('vcSave'), name = `${vcKind === 'instagram' ? 'Instagram page' : 'Newspaper front page'} ${dmy(istToday())}`; if (!vcShots.length) return;
   btn.disabled = true; clearMsg('vcMsg');
   try {
@@ -2998,6 +3036,7 @@ async function loadVoice() {
     const paths = tree.tree.filter(t => t.type === 'blob' && /^studio\/voice\/inbox\/[^/]+\/meta\.json$/.test(t.path)).map(t => t.path);
     vcs = (await Promise.all(paths.map(async p => { const j = await jsonAt(p); return j && { ...j, _p: p } }))).filter(Boolean)
       .sort((a, b) => (b.id || '').localeCompare(a.id || ''));
+    vhs = tree.tree.some(t => t.path === VH_PATH) ? ((await jsonAt(VH_PATH)) || {}).headlines || [] : [];
     clearMsg('vcListMsg'); drawVoice();
   } catch (e) { msg('vcListMsg', 'err', esc(e.message)) }
   vcLoading = false;
@@ -3009,9 +3048,18 @@ function vcState(c) {           // same rules as Finance_Repo engine/voice.py (r
   return { k: 'live', t: `${st} · ${c.pinned ? 'pinned' : 'rotates ' + fmtDate(due)}` };
 }
 function drawVoice() {
-  const F = [['live', 'On the shelf'], ['out', 'Rotated out']];
-  $('vcFilter').innerHTML = F.map(([k, n]) => `<button class="${vcF === k ? 'on' : ''}" data-f="${k}">${n} · ${vcs.filter(c => vcState(c).k === k).length}</button>`).join('');
+  const F = [['live', 'On the shelf'], ['out', 'Rotated out'], ['mine', 'My headlines']];
+  $('vcFilter').innerHTML = F.map(([k, n]) => `<button class="${vcF === k ? 'on' : ''}" data-f="${k}">${n} · ${k === 'mine' ? vhs.length : vcs.filter(c => vcState(c).k === k).length}</button>`).join('');
   $('vcFilter').querySelectorAll('button').forEach(b => b.onclick = () => { vcF = b.dataset.f; drawVoice() });
+  if (vcF === 'mine') {
+    const rest = h => { const u = (h.used || []).map(x => x.at).sort().pop(); if (!u) return ''; const back = addDays(u.slice(0, 10), 30); return back > istToday() ? ` · resting until ${fmtDate(back)}` : '' };
+    $('vcList').innerHTML = vhs.map(h => `<div class="pop"><div class="pb"><div class="pn">${esc(h.text)}</div>
+      ${h.note ? `<div class="pnote">${esc(h.note)}</div>` : ''}<div class="pst ${(h.used || []).length ? 'used' : 'ready'}">${(h.used || []).length ? `Used ${(h.used || []).length}×${rest(h)}` : 'Not used yet'} · added ${fmtDate((h.added || '').slice(0, 10))}</div>
+      <div class="pa"><button class="del" data-hdel="${esc(h.id)}">Delete</button></div></div></div>`).join('')
+      || '<div class="empty">No headlines yet. Tap My headline above and save one; the writers use it when a story fits.</div>';
+    $('vcList').querySelectorAll('[data-hdel]').forEach(b => b.onclick = () => deleteHeadline(b, b.dataset.hdel));
+    return;
+  }
   const shown = vcs.filter(c => vcState(c).k === vcF);
   $('vcList').innerHTML = shown.map(c => {
     const st = vcState(c), kind = c.kind === 'instagram' ? 'Instagram page' : 'Newspaper front page';
