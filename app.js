@@ -2955,9 +2955,7 @@ async function deletePop(btn, id) {
 // studio/VOICE.md (principles only); the engine owns status/studied/rotated; an upload older than 35 days rotates out unless pinned.
 var vcShots = [], vcs = [], vcKind = 'newspaper', vcF = 'live', vcThumb = {}, vcLoading = false;
 const VC_DAYS = 35;
-const validateVoice = () => { $('vcSave').disabled = !$('vcName').value.trim() || !vcShots.length };
-$('vcName').oninput = validateVoice;
-$('vcDate').value = istToday();
+const validateVoice = () => { $('vcSave').disabled = !vcShots.length };   // upload only (editor 2026-12-09): no name, date or note fields
 $('vcKind').querySelectorAll('button').forEach(b => b.onclick = () => { vcKind = b.dataset.k; $('vcKind').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)) });
 async function addVoice(list) {
   for (const f of [...list].filter(f => f.type.startsWith('image/'))) {
@@ -2975,18 +2973,18 @@ $('vcFiles').onchange = () => { addVoice($('vcFiles').files); $('vcFiles').value
 ['dragleave', 'drop'].forEach(ev => $('vcDrop').addEventListener(ev, e => { e.preventDefault(); $('vcDrop').classList.remove('over') }));
 $('vcDrop').addEventListener('drop', e => addVoice(e.dataTransfer.files));
 $('vcSave').onclick = async () => {
-  const btn = $('vcSave'), name = $('vcName').value.trim(); if (!name || !vcShots.length) return;
+  const btn = $('vcSave'), name = `${vcKind === 'instagram' ? 'Instagram page' : 'Newspaper front page'} ${dmy(istToday())}`; if (!vcShots.length) return;
   btn.disabled = true; clearMsg('vcMsg');
   try {
     const id = `${istStamp()}-${slugify(name).slice(0, 40) || 'page'}`, names = vcShots.map((_, i) => String(i + 1).padStart(2, '0') + '.jpg');
     const istNow = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 19) + '+05:30';
-    const meta = { id, kind: vcKind, name, note: $('vcNote').value.trim(), date: $('vcDate').value || istToday(), images: names, added: istNow, by: 'rm-inbox', pinned: false, archived: false, status: 'new' };
+    const meta = { id, kind: vcKind, name, note: '', date: istToday(), images: names, added: istNow, by: 'rm-inbox', pinned: false, archived: false, status: 'new' };
     const files = [];
     for (let i = 0; i < vcShots.length; i++) files.push({ path: `studio/voice/inbox/${id}/${names[i]}`, b64: await readB64(vcShots[i].blob) });
     files.push({ path: `studio/voice/inbox/${id}/meta.json`, b64: b64utf8(JSON.stringify(meta, null, 2) + '\n') });
     await commitFiles(files, `rm-inbox: voice ${id}`, p => bar('vcBar', p));
     vcShots.forEach(s => URL.revokeObjectURL(s.url)); vcShots = []; drawVoiceShots();
-    $('vcName').value = ''; $('vcNote').value = ''; validateVoice();
+    validateVoice();
     vcs.unshift({ ...meta, _p: `studio/voice/inbox/${id}/meta.json` }); vcF = 'live'; drawVoice();
     msg('vcMsg', 'ok', 'Saved. The voice coach studies it at the next hourly run.');
   } catch (e) { msg('vcMsg', 'err', esc(e.message)); btn.disabled = false }
