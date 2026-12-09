@@ -714,10 +714,17 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       <div class="card">
         <h2>Add to the voice shelf</h2>
         <p class="pophelp">Newspaper front pages and Instagram pages whose writing you like. The writers learn how they write (headlines, how a number is framed, how a page explains), never their words. Pages rotate out after 35 days unless pinned.</p>
-        <div class="seg" id="vcKind" data-noswipe><button data-k="newspaper" class="on">Newspaper front page</button><button data-k="instagram">Instagram page</button></div>
-        <div class="drop" id="vcDrop">Screenshots: paste, drop, or <b>choose</b>
+        <div class="seg" id="vcKind" data-noswipe><button data-k="newspaper" class="on">Newspaper front page</button><button data-k="instagram">Instagram page</button><button data-k="headline">My headline</button></div>
+        <div id="vcShotBox"><div class="drop" id="vcDrop">Screenshots: paste, drop, or <b>choose</b>
           <input id="vcFiles" type="file" accept="image/*" multiple class="hide"></div>
-        <div class="thumbs" id="vcThumbs"></div>
+        <div class="thumbs" id="vcThumbs"></div></div>
+        <div id="vcHeadBox" class="hide">
+          <label for="vcHead">Headline</label>
+          <textarea id="vcHead" rows="2" maxlength="160" placeholder="your own headline, as you would write it"></textarea>
+          <label for="vcHNote">When it fits</label>
+          <input id="vcHNote" maxlength="120" enterkeyhint="done" placeholder="optional: e.g. a rupee or RBI story">
+          <p class="pophelp">Your own words: the writers may use it as it is or bend it, only when it fits a story. A used headline rests 30 days.</p>
+        </div>
         <div style="height:14px"></div>
         <button class="btn primary" id="vcSave" disabled>Save</button>
         <div class="bar" id="vcBar"><i></i></div>
