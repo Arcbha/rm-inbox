@@ -1587,7 +1587,7 @@ async function queueAct(btn, kind, stem, q, qMeta = {}) {
 
 // ---------- tab 4: studio reels (studio/previews/index.json, written by engine/preview.py after every render) ----------
 let reels = [], posters = {}, noPoster = {}, playing = {}, loadingReel = {};
-const THEME = { launch: 'blue', ember: 'ember', noir: 'noir', paper: 'paper' };
+const THEME = { launch: 'blue', ember: 'ember', noir: 'noir', paper: 'paper', flowviz: 'flow chart' };
 const picOf = slug => document.querySelector(`[data-reel="${CSS.escape(slug)}"]`);
 async function loadReels() {
   $('reelCount').textContent = 'Loading…';
@@ -1617,16 +1617,22 @@ function drawReels() {
   $('reelCount').textContent = `${reels.length} reel${reels.length === 1 ? '' : 's'}`;
   const ago = iso => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago` };
   const st = (v, slug) => v === 'PASS' ? `<b class="ok">PASS</b>` : v === '—' ? '—' : slug ? auditBtn(v, 'reel', slug) : `<b class="bad">${esc(v)}</b>`;
-  $('reelGrid').innerHTML = reels.map(r => `<div class="ref reel">
+  const card = r => `<div class="ref reel">
       ${picHtml(r)}
       <div class="body"><div class="note" style="font-size:14px">${esc(r.slug)}</div>
-        <div class="tagrow" style="margin-top:2px"><span class="tag">${esc(THEME[r.theme] || r.theme)}</span><span class="tag">${r.captions === 'play' ? 'subtitle play' : 'captions'}</span>${r.section ? `<span class="tag" style="background:var(--brand);color:#fff;box-shadow:none">${esc(r.section)}</span>` : ''}${r.moves ? `<span class="tag">${r.moves} camera</span>` : ''}</div>
+        <div class="tagrow" style="margin-top:2px"><span class="tag">${esc(THEME[r.theme] || r.theme)}</span><span class="tag">${r.captions === 'play' ? 'subtitle play' : r.captions === 'none' ? (r.timing === 'loop' ? 'loop' : 'no captions') : 'captions'}</span>${r.section ? `<span class="tag" style="background:var(--brand);color:#fff;box-shadow:none">${esc(r.section)}</span>` : ''}${r.moves ? `<span class="tag">${r.moves} camera</span>` : ''}</div>
         ${r.angle ? `<div class="id" style="margin-top:8px;word-break:normal">${esc(r.angle)}</div>` : ''}
         <div class="meta"><span>${r.duration}s · audit ${st(r.audit, r.slug)} · critic ${st(r.critic)}</span></div>${auditBox('reel', r.slug)}
         <div class="meta" style="margin-top:4px"><span>${ago(r.rendered)} · ${r.mb} MB</span><a href="#" data-dl="${esc(r.slug)}">Save ↓</a></div><div class="meta" style="margin-top:4px">${costTag(r) || '<span class="cost">Claude use: not recorded</span>'}</div>
-        <div class="acts" style="display:flex;margin-top:8px"><button class="btn ghost small danger" data-pdel="${esc(r.slug)}" style="flex:1">Delete</button></div></div></div>`).join('') || '<div class="card empty">Nothing rendered yet.</div>';
+        <div class="acts" style="display:flex;margin-top:8px"><button class="btn ghost small danger" data-pdel="${esc(r.slug)}" style="flex:1">Delete</button></div></div></div>`;
+  // the 11:00 daily flow chart reels (Finance_Repo engine/FLOWVIZ.md) sit on top; every other reel stays under Carousels
+  const flow = reels.filter(r => r.theme === 'flowviz'), rest = reels.filter(r => r.theme !== 'flowviz');
+  $('flowWrap').classList.toggle('hide', !flow.length);
+  $('flowCount').textContent = flow.length ? String(flow.length) : '';
+  $('flowGrid').innerHTML = flow.map(card).join('');
+  $('reelGrid').innerHTML = rest.map(card).join('') || '<div class="card empty">Nothing rendered yet.</div>';
   reels.forEach(wirePic);
-  $('reelGrid').querySelectorAll('[data-dl]').forEach(a => a.onclick = async ev => {
+  document.querySelectorAll('#reelGrid [data-dl], #flowGrid [data-dl]').forEach(a => a.onclick = async ev => {
     ev.preventDefault(); const r = reels.find(x => x.slug === a.dataset.dl); a.textContent = '…';
     const u = await videoUrl(r).catch(() => null); if (!u) { a.textContent = 'failed'; return }
     const l = document.createElement('a'); l.href = u; l.download = r.slug + '.mp4'; l.click(); a.textContent = 'Save ↓';
