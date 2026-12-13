@@ -669,6 +669,15 @@ function seedreamCard(usage) {
   const stats = metric.used ? seedreamBreakdown(metric, !usdBar) : 'No Studio artwork usage recorded yet';
   return `${usdBar}${tokenBar}<div class="hint">${esc(month)} · ${esc(stats)}</div>`;
 }
+// where to add credits / see the provider's own usage (editor 2026-12-13: "link of deepseek and seedream api credits inside the app")
+const PROVIDER_LINKS = {
+  DeepSeek: [['Top up', 'https://platform.deepseek.com/top_up'], ['Usage', 'https://platform.deepseek.com/usage']],
+  Seedream: [['Billing', 'https://console.byteplus.com/finance/overview'], ['ModelArk', 'https://console.byteplus.com/ark/region:ap-southeast-1/overview']],
+};
+function providerLinks(provider) {
+  return (PROVIDER_LINKS[provider] || []).map(([label, url]) =>
+    `<a class="plink" href="${url}" target="_blank" rel="noopener">${label} ↗</a>`).join('');
+}
 async function loadExternalUsage() {
   const providers = [['usage-codex', 'Codex'], ['usage-deepseek', 'DeepSeek'], [null, 'Seedream']];
   const readings = await Promise.allSettled(providers.map(([branch]) => branch ? usageSnapshot(branch) : seedreamUsage()));
@@ -701,7 +710,7 @@ async function loadExternalUsage() {
     }
     const reported = provider === 'Codex' && (stale || usage?.windows?.some(window => Date.parse(window.resets_at) <= Date.now()));
     const time = checked ? `<div class="hint">${reported ? checked.replace('checked', 'last reported') : checked + stale}</div>` : '';
-    return `<div class="ua"><div class="h"><span>${provider}</span></div>${bars || `<div class="hint">${unavailable}</div>`}${time}</div>`;
+    return `<div class="ua"><div class="h"><span>${provider}</span><span class="plinks">${providerLinks(provider)}</span></div>${bars || `<div class="hint">${unavailable}</div>`}${time}</div>`;
   }).join('');
 }
 async function loadUsage(force) {
