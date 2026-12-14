@@ -41,6 +41,11 @@ def mock(route):
         return route.abort()
     if url.path == "/user":
         return route.fulfill(json={"login": "tester"})
+    if "/git/ref/heads/usage-" in url.path:
+        return route.fulfill(json={"object": {"sha": url.path.split("/")[-1]}})
+    if url.path.endswith("/contents/usage.json") and url.query.startswith("ref=usage-"):
+        payload = {"updated": TODAY, "balance": {"currency": "USD", "total": "0.00" if url.query.endswith("byteplus") else "9.21"}}
+        return route.fulfill(json={"content": base64.b64encode(json.dumps(payload).encode()).decode()})
     key = url.path.split("/contents/")[-1]
     if key in ("studio/schedule/build", "studio/jobs"):
         return route.fulfill(json=[dict(name=k.split("/")[-1], path=k, sha=k)
@@ -63,6 +68,14 @@ with sync_playwright() as pw:
     page.add_init_script("localStorage.setItem('rm.token','test')")
     page.clock.set_fixed_time(datetime(2026, 12, 14, 18, 32, tzinfo=timezone.utc))
     page.goto("https://app.test/")
+    page.locator("#walletSummary strong").first.wait_for()
+    assert page.locator("#walletSummary strong").all_inner_texts() == ["$0.00", "$9.21"]
+    assert page.locator("#walletSummary a").first.get_attribute("href") == "https://console.byteplus.com/finance/overview"
+    assert page.evaluate("walletView({reason:'setup'})") == "Setup needed"
+    assert page.evaluate("walletView({balance:{currency:'USD',total:null}})") == "Unavailable"
+    for width in (320, 768, 1280, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator("#bellN").wait_for()
     assert page.locator("#bellN").text_content() == "1"
     page.evaluate("loadNow(['studio/schedule/now/older.json','news/morning/2026-12-14/brief-1234.json'])")

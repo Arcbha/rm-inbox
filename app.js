@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-15a';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-15b';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -612,7 +612,8 @@ $('stReload').onclick = () => loadStrategy(true);
 // Today's four posts from recurring.json (the scheduler's truth) and NSE trading holidays from market-holidays.json
 // (Finance_Repo studio/schedule: dates per year as lists, names in "names"); posts skip these days by themselves.
 const WD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-const CAL_RUNS = [['premarket', 'Pre-market post'], ['midday-menu', 'Midday menu'], ['midday', 'Midday deep dive'], ['postmarket', 'Post-market post'], ['evening-menu', 'Evening menu'], ['evening', 'Evening deep dive']];
+const CAL_RUNS = [['premarket', 'Pre-market'], ['flowviz', 'Flow chart'], ['midday-menu', 'Midday menu'], ['midday', 'Midday deep dive'], ['postmarket', 'Post-market'], ['evening-menu', 'Evening menu'], ['evening', 'Evening deep dive']];
+let redrawSchedule;
 async function loadCalendar(paths, rec) {
   const today = istDay(), wd = new Date(today + 'T12:00:00Z').getUTCDay(), weekend = wd === 0 || wd === 6;
   const hol = paths.includes('studio/schedule/market-holidays.json') ? await jsonAt('studio/schedule/market-holidays.json') : null;
@@ -622,14 +623,20 @@ async function loadCalendar(paths, rec) {
   // a run skips today when today isn't one of its days, or it is a market-days run on an NSE holiday (Finance_Repo engine/schedule.py _due)
   const skips = r => !(r.days || 'mon,tue,wed,thu,fri').split(',').includes(WD[wd]) || (r.market_days && hday);
   const live = runs.filter(r => CAL_RUNS.some(([id]) => id === r.id) && r.enabled !== false && !skips(r));
-  $('calHint').textContent = closed ? `${fmtDate(today)} · market closed${hday ? ' — ' + (names[today] || 'NSE holiday') : ' (weekend)'} · ${live.length ? 'only the midday deep dive runs' : 'no posts run'}` : `${fmtDate(today)} · market day · times in IST`;
-  $('calToday').innerHTML = '<div class="cal">' + CAL_RUNS.map(([id, label]) => { const r = runs.find(x => x.id === id); if (!r) return '';
-    return `<span class="t">${esc(r.at)}</span><span>${label}</span><span class="o">${r.enabled === false ? 'off' : skips(r) ? 'skips today' : 'on'}</span>` }).join('') + '</div>';
+  $('calHint').textContent = closed ? `${fmtDate(today)} · market closed${hday ? ' — ' + (names[today] || 'NSE holiday') : ' (weekend)'} · ${live.length ? `${live.length} scheduled` : 'no posts run'}` : `${fmtDate(today)} · Trading day · IST`;
+  redrawSchedule = () => {
+    if (today !== istDay()) return loadPlan();
+    const nowIST = new Date(Date.now() + 330 * 60000).toISOString().slice(11, 16);
+    const nextSlot = live.filter(r => r.at >= nowIST).sort((a,b) => a.at.localeCompare(b.at))[0];
+    $('calToday').innerHTML = '<div class="cal">' + CAL_RUNS.map(([id, label]) => { const r = runs.find(x => x.id === id); if (!r) return '';
+      return `<span class="t">${esc(r.at)}</span><span>${label}</span><span class="o${live.includes(r) ? ' scheduled' : ''}">${r.enabled === false ? 'off' : skips(r) ? 'Skipped' : r === nextSlot ? '<b>Next</b>' : '<span aria-label="Scheduled" title="Scheduled">●</span>'}</span>` }).join('') + '</div>';
+  };
+  redrawSchedule();
   const up = dates.filter(d => d >= today).sort().slice(0, 8);
   const yr = new Date().getFullYear(), next = String(yr + 1);
   const missing = !(hol && Array.isArray(hol[next])) ? `<p class="hint" style="margin:6px 0 0">NSE hasn't published its ${next} holidays in the studio yet (it usually does in mid-December); Claude adds them then.</p>` : '';
   $('calHol').innerHTML = '<h3 style="margin:4px 0">NSE holidays ahead</h3>' + (up.length ? '<div class="cal">' + up.map(d =>
-    `<span class="t">${esc(fmtDate(d))}</span><span>${esc(names[d] || 'Trading holiday')}</span><span class="o">midday only</span>`).join('') + '</div>' : '<div class="empty">None left on the list.</div>') + missing;
+    `<span class="t">${esc(fmtDate(d))}</span><span>${esc(names[d] || 'Trading holiday')}</span><span class="o">Closed</span>`).join('') + '</div>' : '<div class="empty">None left on the list.</div>') + missing;
 }
 
 // ---------- setup ----------
@@ -665,7 +672,7 @@ $('forget').onclick = () => { if (armTap($('forget'), 'Tap again to forget')) { 
 // ---------- tabs ----------
 // five tabs (editor 2026-11-26): Pre & Post · Newsroom · Saved Artwork · Studio · More (ids stay today/add/saved so saved tabs survive)
 let statusTimer = null;
-const TITLE = { today: 'Pre & Post Market', add: 'Newsroom', saved: 'Artwork', studio: 'Studio', learn: 'Learning center', more: 'More' };
+const TITLE = { today: 'Today', add: 'Newsroom', saved: 'Artwork', studio: 'Studio', learn: 'Learning center', more: 'More' };
 const OLDTAB = { refs: 'learn', news: 'add', plan: 'today', library: 'more', status: 'more' };
 const SUBS = { studio: ['posts', 'analytics'], add: ['news', 'schedule'], saved: ['bookmarks', 'pop', 'palettes', 'voice'], more: ['notes', 'library', 'mine', 'status', 'rules', 'playbook', 'strategy', 'checks'] };
 const subOf = g => { const v = store.get('rm.sub.' + g); return SUBS[g].includes(v) ? v : SUBS[g][0] };
@@ -676,7 +683,7 @@ const ist = iso => { const d = new Date(iso), t = d.toLocaleString('en-IN', { ti
   const day = dmy(d), today = dmy(new Date());
   return day === today ? t : `${day}, ${t}` };
 const inT = iso => { const m = Math.round((Date.parse(iso) - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : m < 2880 ? `in ${Math.floor(m / 60)} h ${m % 60} min` : `in ${Math.round(m / 1440)} days` };
-let usageAt = 0, lastUsage = null, lastCodexUsage = null, lastDeepSeekUsage = null;
+let usageAt = 0, lastUsage = null, lastCodexUsage = null, lastDeepSeekUsage = null, lastBytePlusUsage = null;
 async function usageSnapshot(branch) {
   const repo = cfg().repo;
   const ref = await api(`/repos/${repo}/git/ref/heads/${branch}?t=${Date.now()}`);
@@ -696,8 +703,6 @@ function codexUsageBar(name, window) {
   return usageBar(name, { ...window, resets_at: null }, undefined,
     Number.isFinite(reset) ? 'Reset time passed' : 'Reset time unavailable');
 }
-const DEEPSEEK_TRIAL_BUDGET_USD = 5;
-const SEEDREAM_TRIAL_BUDGET = { month: "2026-12", usd: 5 };
 async function seedreamUsage() {
   const month = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
   const [ledger, trial] = await Promise.all([
@@ -705,7 +710,7 @@ async function seedreamUsage() {
       if (error.status === 404) return {};
       throw error;
     }),
-    jsonAt('studio/seedream-budget.json').then(config => config || SEEDREAM_TRIAL_BUDGET),
+    jsonAt('studio/seedream-budget.json'),
   ]);
   const rows = Object.values(ledger.runs || {}).flatMap(run => run.measurements || [])
     .filter(row => row.model === 'seedream');
@@ -720,7 +725,7 @@ function seedreamCard(usage) {
   const usdLimit = usage.budget.usd;
   const month = new Intl.DateTimeFormat('en-IN', { month: 'long', timeZone: 'UTC' })
     .format(new Date(usage.month + '-01T00:00:00Z'));
-  const usdBar = Number.isFinite(usdLimit) && usdLimit > 0 ? usageBar('Budget',
+  const usdBar = Number.isFinite(usdLimit) && usdLimit > 0 ? usageBar('Monthly target',
     { left: 100 * (1 - spend / usdLimit) }, `${analyticsPercent(100 * spend / usdLimit)} used`,
     `${seedreamDollars(spend)} of ${seedreamDollars(usdLimit)} · estimated at list price`) : '';
   const tokenBar = Number.isFinite(tokenLimit) && tokenLimit > 0 && metric.tokens != null
@@ -732,34 +737,43 @@ function seedreamCard(usage) {
 // where to add credits / see the provider's own usage (editor 2026-12-13: "link of deepseek and seedream api credits inside the app")
 const PROVIDER_LINKS = {
   DeepSeek: [['Top up', 'https://platform.deepseek.com/top_up'], ['Usage', 'https://platform.deepseek.com/usage']],
-  Seedream: [['Billing', 'https://console.byteplus.com/finance/overview'], ['ModelArk', 'https://console.byteplus.com/ark/region:ap-southeast-1/overview']],
+  BytePlus: [['Add credits', 'https://console.byteplus.com/finance/overview'], ['ModelArk', 'https://console.byteplus.com/ark/region:ap-southeast-1/overview']],
 };
 function providerLinks(provider) {
   return (PROVIDER_LINKS[provider] || []).map(([label, url]) =>
-    `<a class="plink" href="${url}" target="_blank" rel="noopener">${label} ↗</a>`).join('');
+    `<a class="plink" href="${url}" target="_blank" rel="noopener">${label}</a>`).join('');
 }
+function walletView(usage) {
+  if (usage?.reason === 'setup') return 'Setup needed';
+  if (usage?.reason === 'access') return 'Access denied';
+  const { currency, total } = usage?.balance || {};
+  if (!/^[A-Z]{3}$/.test(currency) || !/^[+-]?\d+(?:\.\d+)?$/.test(String(total)) ||
+      !Number.isFinite(Number(total))) return 'Unavailable';
+  return new Intl.NumberFormat('en-US', {style:'currency', currency}).format(Number(total));
+}
+let externalSeq = 0;
 async function loadExternalUsage() {
-  const providers = [['usage-codex', 'Codex'], ['usage-deepseek', 'DeepSeek'], [null, 'Seedream']];
+  const seq = ++externalSeq;
+  const providers = [['usage-byteplus', 'BytePlus'], ['usage-deepseek', 'DeepSeek'], ['usage-codex', 'Codex'], [null, 'Seedream']];
   const readings = await Promise.allSettled(providers.map(([branch]) => branch ? usageSnapshot(branch) : seedreamUsage()));
+  if (seq !== externalSeq) return;
+  const wallets = [];
   $('externalUsage').innerHTML = readings.map((reading, index) => {
     const provider = providers[index][1];
     const usage = reading.status === 'fulfilled' ? reading.value : null;
-    if (provider === 'DeepSeek' && usage?.updated) lastDeepSeekUsage = usage.updated;
+    if (provider === 'DeepSeek') lastDeepSeekUsage = usage?.updated;
+    if (provider === 'BytePlus') lastBytePlusUsage = usage?.updated;
     if (provider === 'Codex' && usage?.windows?.length) lastCodexUsage = usage.updated;
     const checked = usage?.updated && Number.isFinite(Date.parse(usage.updated)) ? `checked ${ist(usage.updated)} IST` : '';
     const stale = checked && Date.now() - Date.parse(usage.updated) > 4 * 3600000 ? ' · stale' : '';
-    const unavailable = reading.status === 'rejected' && reading.reason?.status === 404
-      ? 'Waiting for first reading' : 'Usage unavailable';
+    const unavailable = 'Usage unavailable';
     let bars = provider === 'Seedream' ? seedreamCard(usage) : '';
-    if (provider === 'DeepSeek' && usage?.balance) {
-      const { currency, total } = usage.balance;
-      const amount = total == null || total === '' ? NaN : Number(total);
-      if (currency === 'USD' && Number.isFinite(amount)) {
-        const left = Math.round(1000 * amount / DEEPSEEK_TRIAL_BUDGET_USD) / 10;
-        bars = usageBar('Balance', { left }, `$${amount.toFixed(2)} left`, `of $${DEEPSEEK_TRIAL_BUDGET_USD} trial budget`);
-      } else {
-        bars = `<div class="hint">${esc(currency)} ${esc(total)} remaining</div>`;
-      }
+    if (provider === 'DeepSeek' || provider === 'BytePlus') {
+      const value = esc(walletView(usage));
+      const [label,url] = PROVIDER_LINKS[provider][0];
+      wallets.push(`<div><span>${provider}</span><strong>${value}</strong><small>${checked ? esc(checked.slice(8)) + stale : 'No reading'}</small>
+        <a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a></div>`);
+      bars = `<b>${value}</b>` + (usage?.reason === 'setup' ? '<div class="hint">Connect a BytePlus billing key in GitHub Secrets.</div>' : '');
     }
     if (provider === 'Codex' && Array.isArray(usage?.windows)) {
       bars = usage.windows.map(window => {
@@ -772,6 +786,7 @@ async function loadExternalUsage() {
     const time = checked ? `<div class="hint">${reported ? checked.replace('checked', 'last reported') : checked + stale}</div>` : '';
     return `<div class="ua"><div class="h"><span>${provider}</span><span class="plinks">${providerLinks(provider)}</span></div>${bars || `<div class="hint">${unavailable}</div>`}${time}</div>`;
   }).join('');
+  if ($('walletSummary')) $('walletSummary').innerHTML = wallets.join('');
 }
 async function loadUsage(force) {
   if (!cfg().tok || (!force && Date.now() - usageAt < 60000)) return; usageAt = Date.now();
@@ -1095,10 +1110,11 @@ $('analyticsRefresh').onclick = () => loadAnalytics();
 $('openAnalytics').onclick = () => { store.set('rm.sub.studio', 'analytics'); showTab('studio'); window.scrollTo(0, 0) };
 
 let usageBusy = false;
+if ($('walletRefresh')) $('walletRefresh').onclick = () => $('usageGo').click();
 $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … doesn't take a response" — show every step, never sit silent
   if (usageBusy) return;
-  const b = $('usageGo'); usageBusy = true; b.disabled = true; b.textContent = 'Checking…';
-  const done = (kind, html) => { usageBusy = false; b.disabled = false; b.textContent = 'Refresh'; if (html) msg('usageMsg', kind, html); else clearMsg('usageMsg') };
+  const b = $('usageGo'), wallet = $('walletRefresh') || b; usageBusy = true; wallet.disabled = b.disabled = true; b.textContent = 'Checking…';
+  const done = (kind, html) => { usageBusy = false; wallet.disabled = b.disabled = false; b.textContent = 'Refresh'; if (html) msg('usageMsg', kind, html); else clearMsg('usageMsg') };
   msg('usageMsg', 'info', 'Asking GitHub to refresh usage…');
   const t0 = Date.now();
   try {
@@ -1111,13 +1127,15 @@ $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … d
     const secs = Math.round((Date.now() - t0) / 1000);
     msg('usageMsg', 'info', `Checking… ${secs}s (usually 20–40s)`);
     try { await loadUsage(true) } catch {}
-    const refreshed = updated => updated && Date.parse(updated) >= t0;
-    if ([lastUsage, lastCodexUsage, lastDeepSeekUsage].every(refreshed)) {
-      done('ok', 'Usage refreshed.');
+    const refreshed = updated => updated && Date.parse(updated) >= Math.floor(t0 / 1000) * 1000;
+    if ([lastDeepSeekUsage, lastBytePlusUsage].every(refreshed)) {
+      const missing = Array.from(document.querySelectorAll('#walletSummary strong')).some(el => !/\d/.test(el.textContent));
+      if (missing) return done('info', 'One or more balances unavailable.');
+      done('ok', [lastUsage, lastCodexUsage].every(refreshed) ? 'Usage refreshed.' : 'Balances updated.');
       return setTimeout(() => clearMsg('usageMsg'), 4000);
     }
     if (Date.now() - t0 > 150000) {
-      const waiting = [['Claude', lastUsage], ['Codex', lastCodexUsage], ['DeepSeek', lastDeepSeekUsage]]
+      const waiting = [['Claude', lastUsage], ['Codex', lastCodexUsage], ['DeepSeek', lastDeepSeekUsage], ['BytePlus', lastBytePlusUsage]]
         .filter(([, updated]) => !refreshed(updated)).map(([name]) => name).join(', ');
       return done('info', `Still waiting for a new reading from ${waiting}.`);
     }
@@ -1127,7 +1145,7 @@ $('usageGo').onclick = async () => {        // editor 2026-11-28: "refresh … d
   const sec = setInterval(() => { if (!usageBusy) return clearInterval(sec); const el = $('usageMsg'); if (/^Checking… \d+s/.test(el.textContent)) el.textContent = el.textContent.replace(/\d+s/, Math.round((Date.now() - t0) / 1000) + 's') }, 1000);
 };
 function refreshVisibleUsage() {
-  if (!document.hidden && !usageBusy && store.get(K.tab) === 'today') loadUsage();
+  if (!document.hidden && !usageBusy && store.get(K.tab) === 'today') { redrawSchedule?.(); loadUsage() }
 }
 document.addEventListener('visibilitychange', refreshVisibleUsage);
 setInterval(refreshVisibleUsage, 60000);
@@ -2314,7 +2332,7 @@ const clock = hm => { const [h, m] = hm.split(':').map(Number); return `${(h % 1
 function drawRunHint(id) {
   const R = RUNS[id], on = runOn[id], lr = lastRunOf[id];
   $(R.hint).innerHTML = `<span class="pill ${on ? 'on' : 'off'}">${on ? 'ON' : 'OFF'}</span> Mon–Fri ${esc(clock(runAt(id)))} IST`
-    + (lr ? ` · last run ${esc(fmtDate(lr.date))}: ${esc(lr.status)}` : '');
+    + (lr && sameStudioDay(lr.date) ? ` · ${esc(lr.status)}` : '');
 }
 function setRunUI(id, on, run) {
   const R = RUNS[id]; runOn[id] = on; if (run) runCfg[id] = run;
@@ -2332,6 +2350,7 @@ function writeRecurring(message, mutate) {
       const j = JSON.parse(utf8b64(r.content)); mutate(j); out = j;
       return [{ path: 'studio/schedule/recurring.json', b64: b64utf8(JSON.stringify(j, null, 2) + '\n') }];
     });
+    loadCalendar(planPaths, out).catch(() => {});
     return out;
   });
   recQ = job.catch(() => {}); return job;
@@ -2442,7 +2461,7 @@ async function loadDeepDives(paths, rec, tRead = Date.now()) {
 }
 function drawDeepDive(ed) {
   const D = DD[ed], m = ddMenu[ed], box = $(D.el + 'Menu');
-  if (!m || !(m.candidates || []).length) { box.innerHTML = `<div class="empty">Today's menu arrives at ${D.menu} IST — 4–5 subjects to choose from. Or tap <b>Suggest subjects</b> for a fresh menu now.</div>`; return }
+  if (!m || !(m.candidates || []).length) { box.innerHTML = `<div class="empty">No topics yet</div>`; return }
   const pick = (m.candidates || []).find(c => c.id === (m.chosen || '')), top = m.top || m.candidates[0].id;
   if (m.status === 'skipped') { box.innerHTML = `<div class="ddstate">Skipped today${m.skipped_why ? ` — ${esc(m.skipped_why)}` : ''}.</div>`; return }
   if (['chosen', 'auto', 'building', 'built'].includes(m.status) && pick) {
