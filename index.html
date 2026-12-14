@@ -516,6 +516,57 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 .analytics-help ul{padding-inline-start:18px;font-size:13px}
 .analytics-help li{margin-block:6px}
 @media(max-width:370px){.analytics-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Workspace */
+:root{--surf:#fff;--bg:#f6f7fa;--sub:#566175;--line:#e2e6ed;--shadow:0 0 0 1px var(--line)}
+html,body{background:var(--bg)}
+header{padding:2px 0 14px;border-bottom:1px solid var(--line);margin-bottom:14px}
+h1 .logo,.btn.primary,.tabs,.chatfab{box-shadow:none}
+.pagetitle{font-size:25px;margin:0 0 12px}
+.card,.quickLinks .compactPanel{border-radius:14px;padding:16px}
+.btn,.btn.primary,input,textarea,select{border-radius:10px}
+.btn.primary{background:var(--brand)}
+.tabs{border-top:1px solid var(--line);background:white}
+.tabs button[aria-selected=true]{background:#fff0f2}
+.quickLinks .compactPanel{padding:1px 14px}
+.quickLinks summary,.mbuild summary,.analytics-help summary{cursor:pointer}
+#openAnalytics{color:var(--brand);font-weight:650}
+#walletCard .switch{margin:0}
+#walletSummary{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+#walletSummary>div{min-width:0;display:grid;grid-template-rows:auto 1fr auto auto;gap:4px}
+#walletSummary>div+div{border-left:1px solid var(--line);padding-left:14px}
+#walletSummary span,#walletSummary small{font-size:12px;color:var(--sub)}
+#walletSummary strong{font-size:clamp(16px,4.5vw,21px);letter-spacing:-.025em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#walletSummary a{font-size:13px;color:var(--brand);font-weight:650;text-decoration:none;padding:6px 0 2px}
+#calToday .cal{gap:0 12px;margin-bottom:6px}
+#calToday .cal span{padding:6px 0}
+#calToday .cal .o{font-size:12px}
+#calToday .cal .scheduled{color:#126649;font-weight:600;text-align:center}
+#calToday .scheduled b{padding:4px 10px;background:#e5f6ef;border-radius:12px}
+#calToday .scheduled span{font-size:10px;color:#6d8d82}
+#calToday .cal .o{min-width:52px}
+#calToday .cal .t{font-variant-numeric:tabular-nums;color:var(--sub);font-size:13px}
+#marketNow>input{margin-top:6px}
+[data-pane=today] .btn.primary{min-height:42px;padding:10px;font-size:15px}
+[data-pane=today] .mbuild{margin:10px 0}
+@media(max-width:370px){main{padding-inline:11px}h1{font-size:17px;gap:6px}.tabs button span{font-size:9px}.tabs{padding-inline:2px}}
+@media(min-width:900px){
+ main:has(#app:not(.hide)){max-width:1330px;padding:24px 36px 65px 222px}
+ .tabs{top:0;right:auto;bottom:0;width:190px;border:0;border-right:1px solid var(--line);padding:32px 16px;display:flex;flex-direction:column;gap:6px}
+ .tabs:before{content:"WORKSPACE";font-size:11px;letter-spacing:.14em;font-weight:700;color:var(--sub);padding:0 12px 24px}
+ .tabs button{flex-direction:row;gap:12px;padding:12px}
+ .tabs button svg{width:20px;height:20px}
+ .tabs button span{font-size:14px}
+ .tabs button:hover{background:#f3f4f7}
+ [data-pane=today]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+ [data-pane=today]>.card,.quickLinks{margin:0;min-width:0}
+ .quickLinks{grid-column:1/-1;grid-template-columns:1fr auto}
+ #calCard{grid-column:1;grid-row:2/4;align-self:stretch}
+ #walletCard,#marketNow{grid-column:2}
+ #walletCard{grid-row:2}
+ #marketNow{grid-row:3}
+ #calToday .cal span{padding:9px 0}
+ [data-pane]:not([data-pane=today]){max-width:860px;margin:auto}
+}
 </style>
 </head>
 <body>
@@ -550,7 +601,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 
   <div id="app" class="hide">
     <nav class="tabs" role="tablist" data-noswipe>
-      <button role="tab" data-tab="today" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M4 9h16 M8 3v4 M16 3v4"/></svg><span>Pre &amp; Post</span></button>
+      <button role="tab" data-tab="today" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M4 9h16 M8 3v4 M16 3v4"/></svg><span>Today</span></button>
       <button role="tab" data-tab="add" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z M8 9h8 M8 13h8 M8 17h5"/></svg><span>Newsroom</span></button>
       <button role="tab" data-tab="saved" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-4-5 4z"/></svg><span>Artwork</span></button>
       <button role="tab" data-tab="studio" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z M10 9l5 3-5 3z"/></svg><span>Studio</span></button>
@@ -561,23 +612,28 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
     <!-- Pre & Post Market: market now, the pre-market and post-market posts, each with its artwork from Saved Artwork -->
     <section data-pane="today">
       <div class="quickLinks"><button class="btn ghost small" id="openAnalytics" type="button">Analytics</button>
-      <details class="card compactPanel" id="usageCard"><summary>Accounts &amp; credits</summary>
+      <details class="card compactPanel" id="usageCard"><summary>Account details</summary>
         <div class="switch"><div><h2>Provider usage</h2><p class="hint" id="usageHint" style="margin:0">—</p></div>
           <button class="btn ghost small" id="usageGo" type="button">Refresh</button></div>
         <div id="usageList"><div class="empty">Loading…</div></div>
         <div id="externalUsage"></div>
 
-        <div class="msg" id="usageMsg"></div>
+
       </details></div>
+      <div class="card" id="walletCard">
+        <div class="switch"><h2>API balances</h2><button class="btn ghost small" id="walletRefresh" type="button">Refresh</button></div>
+        <div id="walletSummary" aria-live="polite"><span>Checking balances…</span></div>
+        <div class="msg" id="usageMsg" role="status"></div>
+      </div>
       <div class="card" id="calCard">
-        <h2>Market calendar</h2>
+        <h2>Schedule</h2>
         <p class="hint" id="calHint" style="margin:0 0 6px">—</p>
         <div id="calToday"></div>
         <details class="analytics-help"><summary>Upcoming NSE holidays</summary><div id="calHol"><div class="empty">Loading…</div></div></details>
       </div>
-      <div class="card">
+      <div class="card" id="marketNow">
         <h2>Market now</h2>
-        <input id="nowNote" placeholder="optional focus: banks, IT results, the rupee…">
+        <input id="nowNote" placeholder="Focus (optional)">
         <div style="height:10px"></div>
         <button class="btn primary" id="nowGo">Top 5 now</button>
         <div class="msg" id="nowMsg"></div>
@@ -587,29 +643,29 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       <div class="card">
         <div class="switch"><div><h2>Pre-market post</h2><p class="hint" id="pmHint" style="margin:0">—</p></div>
           <button class="btn ghost small" id="pmToggle" data-run="premarket" disabled>…</button></div>
-                <div id="pmArt"><div class="empty">Loading…</div></div>
+        <details class="mbuild"><summary>Cover &amp; brief</summary><div id="pmArt"><div class="empty">Loading…</div></div>
         <button class="btn ghost small" type="button" data-choose="premarket" style="margin-top:8px">Choose cover art</button>
         <input id="pmLink" type="url" inputmode="url" placeholder="news link to include (optional)" style="margin-top:10px">
         <input id="pmBNote" placeholder="optional note for this build" style="margin-top:8px">
-        <div style="height:12px"></div><button class="btn primary" id="pmBuild">Build now</button>
+        </details><button class="btn primary" id="pmBuild">Build now</button>
         <div class="msg" id="pmMsg"></div>
       </div>
       <div class="card">
         <div class="switch"><div><h2>Post-market post</h2><p class="hint" id="poHint" style="margin:0">—</p></div>
           <button class="btn ghost small" id="poToggle" data-run="postmarket" disabled>…</button></div>
-                <div id="poArt"><div class="empty">Loading…</div></div>
+        <details class="mbuild"><summary>Cover &amp; brief</summary><div id="poArt"><div class="empty">Loading…</div></div>
         <button class="btn ghost small" type="button" data-choose="postmarket" style="margin-top:8px">Choose cover art</button>
         <input id="poLink" type="url" inputmode="url" placeholder="news link to include (optional)" style="margin-top:10px">
         <input id="poBNote" placeholder="optional note for this build" style="margin-top:8px">
-        <div style="height:12px"></div><button class="btn primary" id="poBuild">Build now</button>
+        </details><button class="btn primary" id="poBuild">Build now</button>
         <div class="msg" id="poMsg"></div>
       </div>
       <div class="card" id="ddMid">
         <div class="switch"><div><h2>Midday deep dive</h2><p class="hint" id="ddMidHint" style="margin:0">—</p></div>
           <button class="btn ghost small" id="ddMidToggle" disabled>…</button></div>
         <div id="ddMidMenu"><div class="empty">Loading…</div></div>
-        <div class="ddsuggest"><input id="ddMidFocus" placeholder="focus (optional): banks, IT results, the rupee…"><button class="btn ghost small" type="button" data-ddsuggest="midday">Suggest subjects</button></div>
-        <details class="mbuild"><summary>Build now with your own story</summary>
+        <div class="ddsuggest"><input id="ddMidFocus" placeholder="Topic (optional)"><button class="btn ghost small" type="button" data-ddsuggest="midday">Suggest subjects</button></div>
+        <details class="mbuild"><summary>Custom story</summary>
           <input id="ddMidLink" type="url" inputmode="url" placeholder="news link (optional — else today's menu pick)">
           <input id="ddMidBNote" placeholder="optional note: the angle, what to stress">
           <div id="ddMidArt" class="runart"></div>
@@ -622,8 +678,8 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
         <div class="switch"><div><h2>Evening deep dive</h2><p class="hint" id="ddEveHint" style="margin:0">—</p></div>
           <button class="btn ghost small" id="ddEveToggle" disabled>…</button></div>
         <div id="ddEveMenu"><div class="empty">Loading…</div></div>
-        <div class="ddsuggest"><input id="ddEveFocus" placeholder="focus (optional): banks, IT results, the rupee…"><button class="btn ghost small" type="button" data-ddsuggest="evening">Suggest subjects</button></div>
-        <details class="mbuild"><summary>Build now with your own story</summary>
+        <div class="ddsuggest"><input id="ddEveFocus" placeholder="Topic (optional)"><button class="btn ghost small" type="button" data-ddsuggest="evening">Suggest subjects</button></div>
+        <details class="mbuild"><summary>Custom story</summary>
           <input id="ddEveLink" type="url" inputmode="url" placeholder="news link (optional — else today's menu pick)">
           <input id="ddEveBNote" placeholder="optional note: the angle, what to stress">
           <div id="ddEveArt" class="runart"></div>
@@ -846,10 +902,10 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 
     <!-- Learning center (editor 2026-11-27, was "References"): links or screenshots for the AI agents to learn from -->
     <section data-pane="learn" class="hide">
-      <p class="hint" style="margin:0 4px 12px">Send links or screenshots for the AI agents to learn from — reels, carousels, posters, videos, X posts. Pick which agent learns from each one, or let the AI decide. New ones are studied at the next run (every hour at :45).</p>
+
       <div class="card">
         <h2>Links</h2>
-        <p class="hint">X, Instagram or YouTube — reels, videos, and carousel or photo posts. One per line. Add a note on what to learn from each. Fastest: use your phone’s <b>Share</b> button → The Rupee Magazine. If Instagram blocks a link, screenshot the slides and use “Or upload files”.</p>
+        <p class="hint">One link per line. Use screenshots for private posts.</p>
         <div class="msg" id="shareMsg"></div>
         <textarea id="links" placeholder="https://x.com/…/status/…&#10;https://www.instagram.com/reel/…"></textarea>
         <div id="linkCards"></div>
@@ -863,7 +919,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       </div>
       <div class="card">
         <h2>Or upload files</h2>
-        <p class="hint">A reel, an image, or a whole carousel (pictures and videos mixed). Add them in swipe order — use ‹ › to reorder. Up to 20 files; each video up to 90 MB.</p>
+        <p class="hint">Up to 20 files in swipe order. Videos up to 90 MB each.</p>
         <div class="drop" id="upDrop">Paste, drop here, or <b>choose files</b>
           <input id="vid" type="file" accept="image/*,video/mp4,video/quicktime,video/*" multiple class="hide"></div>
         <div class="kindrow" id="upKind"></div>
@@ -888,7 +944,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       <div data-sub="notes" class="hide">
       <div class="card"><div class="row" style="justify-content:space-between"><h2>Notes</h2><span class="hint" id="notesSaved" style="margin:0"></span></div>
         <textarea id="notesPad" placeholder="Write your to-dos here…" style="min-height:60vh;margin-top:10px;line-height:1.5" spellcheck="true"></textarea>
-        <p class="hint" style="margin:8px 0 0">Saved on this device as you type, and synced to all your devices a few seconds after you stop.</p></div>
+        <p class="hint">Notes sync automatically.</p></div>
       </div>
       <div data-sub="library" class="hide">
       <div class="card">
@@ -904,7 +960,7 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       </div>
       <div data-sub="mine" class="hide">
       <div class="card sec"><h3><span>Sent to learn</span><span id="myRefsCount"></span></h3>
-        <p class="hint" style="margin:0 4px 6px">Everything you've sent, newest first. Tap one to open the post. Change "Who learns" on any one to send it to a different agent, or back to "Let the AI decide". Swipe left or right to change tabs. The library widens the studio's horizon; it never limits its creativity.</p>
+
         <div class="msg" id="myRefsMsg"></div><div id="myRefs"><div class="empty">Loading…</div></div></div>
       </div>
       <div data-sub="status" class="hide">
@@ -922,26 +978,26 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
       <div data-sub="playbook" class="hide">
       <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Playbook</h2><p class="hint" id="pbStamp" style="margin:0">—</p></div>
         <button class="btn ghost small" id="pbReload" type="button">Reload</button></div>
-        <p class="hint" style="margin:8px 0 0">Every rule and taste verdict the studio has learned from you, in full (studio/PLAYBOOK.md). Tap a section to open it.</p>
+
         <div class="msg" id="pbMsg"></div></div>
       <div class="card rules" id="pbBody"><div class="empty">Loading…</div></div>
       </div>
       <div data-sub="checks" class="hide">
       <div class="card"><h2>Quality checks</h2>
-        <p class="hint" style="margin:8px 0 0">Every post is checked by the studio before it reaches you. Checks sit in one of three tiers:</p>
+
         <div class="tiers">
           <div><b>Floor — blocks the post.</b> Things that are wrong in every version: facts and sources, readable text, size, brand, colour rules, your artwork's look, a cover that visibly moves. A post can't ship until these pass.</div>
           <div><b>Taste — a note, never a block.</b> Style habits (rotation, variety, layout…). The studio sees them as notes and either fixes them or writes why the post is better without. This is where agents get room to be creative.</div>
           <div><b>Ceiling — not a check, a goal.</b> The cover artist sketches 3 covers (Faithful · Push · Wild), aims to beat your artwork in one named way, and you can switch the cover under each post in Studio.</div>
         </div>
-        <p class="hint" style="margin:10px 0 0">All three are on for every post made from 1 Dec, 15:40 IST. Tap <b>Make taste</b> / <b>Make floor</b> to move a check — it applies to the next post.</p>
+        <p class="hint">Changes apply to the next post.</p>
         <div class="msg" id="gtMsg"></div></div>
       <div id="gtBody"><div class="card"><div class="empty">Loading…</div></div></div>
       </div>
       <div data-sub="strategy" class="hide">
       <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Carousel strategy</h2><p class="hint" id="stStamp" style="margin:0">—</p></div>
         <button class="btn ghost small" id="stReload" type="button">Reload</button></div>
-        <p class="hint" style="margin:8px 0 0">How every deep-dive carousel is built now (studio/SHAPES.md): one story shape per post, a different kind of slide each swipe, and the checks every post must pass.</p>
+
         <div class="msg" id="stMsg"></div></div>
       <div id="stGlance"></div>
       <div class="card rules" id="stBody"><div class="empty">Loading…</div></div>
