@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-08c';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-15a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -132,10 +132,10 @@ const KIND_WORD = { menu: 'Deep-dive menu', midday: 'Midday deep dive', evening:
 let artStatusAt = 0;
 function drawArtPrompt(st) {                       // editor 2026-11-27: "once artworks are all exhausted it can give a prompt at the header"
   const el = $('artPrompt'), off = (() => { try { return localStorage.getItem('rm.artPromptOff') === new Date().toDateString() } catch { return false } })();
-  const show = st && (st.exhausted || st.missed) && !off;     // editor 2026-11-27: bookmarks are never re-used; say when none are left
+  const show = st && (st.exhausted || sameStudioDay(st.missed?.date)) && !off;     // editor 2026-11-27: bookmarks are never re-used; say when none are left
   el.classList.toggle('hide', !show);
-  const miss = st && st.missed ? `The ${st.missed.slot === 'postmarket' ? 'post-market' : st.missed.slot === 'premarket' ? 'pre-market' : esc(st.missed.slot)} post on ${esc(fmtDate(st.missed.date))} had no unused bookmark, so its cover was drawn in code. ` : '';
-  if (show) el.innerHTML = `<span>${miss}${st.pictures ? 'Every bookmark has been used — the next posts will have no artwork.' : 'No bookmarks saved yet for the posts.'} <b>Add bookmarks</b></span><button type="button" aria-label="Hide for today">×</button>`;
+  const miss = sameStudioDay(st?.missed?.date) ? `The ${st.missed.slot === 'postmarket' ? 'post-market' : st.missed.slot === 'premarket' ? 'pre-market' : esc(st.missed.slot)} post on ${esc(fmtDate(st.missed.date))} had no unused bookmark, so its cover was drawn in code. ` : '';
+  if (show) el.innerHTML = `<span>${miss}${!st.exhausted ? '' : st.pictures ? 'Every bookmark has been used.' : 'No bookmarks saved yet.'} <b>Add bookmarks</b></span><button type="button" aria-label="Hide for today">×</button>`;
 }
 let liveTimer = null, liveOpen = false, liveReq = {}, liveJobs = {}, liveBusy = false, chatJobs = [], chatScan = 0;
 // Questions from chat sessions (editor 2026-11-26: "can a prompt come in the app to go and check the Claude app"): a chat run
@@ -163,6 +163,47 @@ async function dirList(path) {
   return api(`/repos/${repo}/contents/${path}?ref=${encodeURIComponent(branch)}`).catch(e => { if (e.status === 404) return []; throw e });
 }
 function pollLive(ms) { clearTimeout(liveTimer); liveTimer = setTimeout(loadLive, ms) }
+const sameStudioDay = value => !!value && dmy(value) === dmy(Date.now());
+const freshLive = lv => Math.abs(Date.now() - Date.parse(lv?.updated)) < 300000;
+const jobTime = j => j.m.updated || j.m.added || j.m.created;
+function activity(requests, jobs, lv) {
+  const rows = [], hist = [], blocked = [], older = [], seen = new Set();
+  const live = new Map((freshLive(lv) ? lv.runs || [] : []).filter(r => r.status === 'running').map(r => [r.id + '.json', r]));
+  const stamp = r => Date.parse(r.m.finished || r.m.added) || 0;
+  const sorted = Object.entries(requests).filter(([,v]) => v.m).map(([name,{m}]) => ({name,m}))
+    .sort((a,b) => (Date.parse(b.m.added) - Date.parse(a.m.added)) || b.name.localeCompare(a.name));
+  for (const {name,m} of sorted) {
+    const L = live.get(name);
+    const st = L && ['pending','limited','running'].includes(m.status) ? 'running' : m.status || 'pending';
+    if (!['running','pending','limited','done','failed'].includes(st)) continue;
+    const r = {name,m,st,L}, key = m.kind === 'rate' ? name : m.slug || name;
+    const recent = sameStudioDay(m.finished || m.added);
+    const inactive = !L && (!recent || (st === 'running' && mins(m.added) > 180) || (st === 'done' && mins(m.finished || m.added) > 90));
+    if (inactive || (seen.has(key) && !L) || (m.kind === 'rate' && st === 'done')) {
+      if (Date.now() - stamp(r) < 7 * 86400000) hist.push(r);
+    } else rows.push(r);
+    seen.add(key);
+  }
+  for (const j of jobs.slice().sort((a,b) => (Date.parse(jobTime(b)) || 0) - (Date.parse(jobTime(a)) || 0))) {
+    const related = rows.find(r => r.m.slug === j.m.id && r.m.kind !== 'rate');
+    if (related && (related.L || (related.st !== 'failed' && stamp(related) > (Date.parse(jobTime(j)) || 0)))) continue;
+    if (!sameStudioDay(jobTime(j))) { older.push(j); continue }
+    if (related) rows.splice(rows.indexOf(related),1);
+    blocked.push({...j, failure:related?.st === 'failed' ? related : null});
+  }
+  return {rows, hist, blocked, older};
+}
+async function syncLiveFiles(cache, files) {
+  const current = new Set(files.map(f => f.name));
+  for (const name of Object.keys(cache)) if (!current.has(name)) delete cache[name];
+  const todo = files.filter(f => !cache[f.name]?.m || cache[f.name].sha !== f.sha);
+  await Promise.all(Array.from({length: Math.min(4, todo.length)}, async () => {
+    while (todo.length) {
+      const f = todo.shift();
+      cache[f.name] = {sha:f.sha, m:await jsonAt(f.path)};
+    }
+  }));
+}
 async function loadLive() {
   if (!cfg().tok || liveBusy) return; liveBusy = true;
   let next = 90000;
@@ -171,26 +212,10 @@ async function loadLive() {
     const [lv, reqs, jobs] = await Promise.all([
       api(`/repos/${repo}/contents/live.json?ref=live`).then(r => JSON.parse(utf8b64(r.content))).catch(() => ({ runs: [] })),
       dirList('studio/schedule/build'), dirList('studio/jobs')]);
-    for (const f of reqs.filter(f => f.name.endsWith('.json')).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 25)) {
-      const c = liveReq[f.name];
-      if (!c || c.sha !== f.sha) liveReq[f.name] = { sha: f.sha, m: await jsonAt(f.path) };
-    }
-    for (const k of Object.keys(liveReq)) if (!reqs.some(f => f.name === k)) delete liveReq[k];
-    for (const f of jobs.filter(f => f.name.endsWith('.json') && f.name !== 'autoresume.json')) {
-      const c = liveJobs[f.name];
-      if (!c || c.sha !== f.sha) liveJobs[f.name] = { sha: f.sha, m: await jsonAt(f.path) };
-    }
+    const latest = reqs.filter(f => f.name.endsWith('.json')).sort((a,b) => b.name.localeCompare(a.name)).slice(0,25);
+    await syncLiveFiles(liveReq, latest);
+    await syncLiveFiles(liveJobs, jobs.filter(f => f.name.endsWith('.json') && f.name !== 'autoresume.json'));
     if (Date.now() - artStatusAt > 600000) { artStatusAt = Date.now(); jsonAt('studio/artwork/status.json').then(drawArtPrompt).catch(() => {}) }
-    const live = Object.fromEntries((lv.runs || []).map(r => [r.id + '.json', r]));
-    const rows = [], hist = [];        // hist: older finished runs, kept for the Notifications page (editor 2026-12-01)
-    for (const [name, { m }] of Object.entries(liveReq).sort((a, b) => b[0].localeCompare(a[0]))) {
-      if (!m) continue;
-      const L = live[name];
-      const st = ['pending', 'limited'].includes(m.status) && L && L.status === 'running' && mins(lv.updated) < 5 ? 'running' : (m.status || 'pending');
-      const age = mins(m.finished || m.added);
-      if ((st === 'done' && age > 90) || (st === 'failed' && age > 720) || st === 'running' && !L && age > 180) { if (age < 7 * 1440) hist.push({ st, name, m }); continue }
-      rows.push({ st, name, m, L });
-    }
     if (Date.now() - chatScan > 120000) { chatScan = Date.now(); chatJobs = await scanChatJobs().catch(() => chatJobs) }
     const mainJobs = Object.fromEntries(Object.values(liveJobs).filter(j => j.m).map(j => [j.m.id, j.m]));
     const blocked = Object.values(liveJobs).filter(j => j.m && j.m.status === 'blocked');
@@ -199,40 +224,63 @@ async function loadLive() {
       if (m && (m.updated || '') >= (j.updated || '')) continue;
       if (!blocked.some(x => x.m.id === j.id)) blocked.push({ m: j, chatOnly: true });
     }
-    drawLive(rows, blocked, lv, hist);
+    if (!cfg().tok) return;
+    if (nowBrief && !sameStudioDay(nowBrief.b.date || nowBrief.path.split('/')[2])) {
+      nowBrief = null; $('nowBrief').replaceChildren(); drawHistory(planPaths);
+    }
+    const view = activity(liveReq, blocked, lv), rows = view.rows;
+    drawLive(rows, view.blocked, lv, view.hist, view.older);
+    $('noteStatus').textContent = 'Today · ' + dmy(Date.now()) + ' IST';
     if (rows.some(r => ['running', 'pending'].includes(r.st))) next = 20000;
-  } catch (e) { /* the bar stays as it was; the next poll retries */ }
-  liveBusy = false;
-  pollLive(document.visibilityState === 'visible' ? next : 300000);
+  } catch (e) {
+    $('live').classList.add('hide'); $('bellN').classList.add('hide');
+    $('noteStatus').textContent = 'Could not refresh. Saved activity may be out of date.';
+  }
+  finally { liveBusy = false }
+  if (cfg().tok) pollLive(document.visibilityState === 'visible' ? next : 300000);
 }
-function drawLive(rows, blocked, lv, hist = []) {
+function drawLive(rows, blocked, lv, hist = [], older = []) {
   const by = s => rows.filter(r => r.st === s);
   const run = by('running'), wait = by('pending'), lim = by('limited'), bad = by('failed'), done = by('done');
-  const any = rows.length + blocked.length;
+  const any = rows.length + blocked.length - done.length;
   $('live').classList.toggle('hide', !any);
   const nBadge = blocked.length + lim.length + bad.length;          // what wants a look: needs you · paused · failed
   $('bell').classList.remove('hide'); $('bellN').textContent = nBadge; $('bellN').classList.toggle('hide', !nBadge);
-  if (!any) { $('liveList').innerHTML = `<div class="nempty">Nothing needs you right now.</div>${histHtml(hist)}`; return }
+  $('bell').setAttribute('aria-label', nBadge ? 'Notifications, ' + nBadge + ' need attention' : 'Notifications');
+  if (!any) $('liveSum').textContent = '';
   const lead = run[0], dot = run.length ? 'run' : blocked.length || lim.length || wait.length ? 'wait' : bad.length ? 'err' : 'ok';
   const what = r => `${esc(r.m.slug)}${r.L && r.L.agent ? ` · ${esc(r.L.agent)}` : ''}${r.L && r.L.stage ? ` · ${esc(r.L.stage)}` : ''}${r.L && r.L.progress ? ` ${esc(r.L.progress)}` : ''}`;
-  const sum = lead ? `<b>Building</b> <span>${what(lead)} · ${dur(mins((lead.L && lead.L.started) || lead.m.added))}</span>`
+  const sum = !any ? '' : lead ? `<b>Building</b> <span>${what(lead)} · ${dur(mins((lead.L && lead.L.started) || lead.m.added))}</span>`
     : blocked.length ? `<b>Needs you</b> <span>${blocked[0].chatOnly ? 'check the Claude app · ' : ''}${esc(blocked[0].m.id)}</span>`
     : lim.length ? `<b>Paused</b> <span>usage limit — continues by itself</span>`
     : wait.length ? `<b>Starting</b> <span>${esc(wait[0].m.slug)}</span>`
     : bad.length ? `<b>Failed</b> <span>${esc(bad[0].m.slug)}</span>` : `<b>Ready</b> <span>${esc(done[0].m.slug)} — in Studio</span>`;
-  const more = run.length + wait.length + lim.length + blocked.length - 1;
-  $('liveSum').innerHTML = `<span class="dot ${dot}"></span><span class="t">${sum}${more > 0 ? ` <span>· +${more} more</span>` : ''}</span><span class="chev">›</span>`;
+  const more = any - 1;
+  if (any) $('liveSum').innerHTML = `<span class="dot ${dot}"></span><span class="t">${sum}${more > 0 ? ` <span>· +${more} more</span>` : ''}</span><span class="chev">›</span>`;
   const title = r => `${esc(KIND_WORD[r.m.kind] || r.m.kind)} · ${esc(r.m.slug)}`;
   const row = (d, h, sub, extra = '', at = '') => `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${h}</div>${sub ? `<div class="d">${sub}</div>` : ''}${at ? `<div class="tm">${esc(whenIST(at))}</div>` : ''}${extra}</div></div>`;
   const out = [], sec = t => out.push(`<div class="nsec">${t}</div>`);
   if (blocked.length) sec('Needs you');
-  for (const j of blocked) {
+  const retry = r => `<button class="btn ghost small" data-retry="${esc(r.name)}">Retry</button>`;
+  const reason = (message, log = '') => {
+    const raw = String(message || 'Waiting for input');
+    const short = /seedream.*403/is.test(raw) ? 'Seedream denied access. Check model activation before retrying.'
+      : /failed to refresh token|refresh token was already used/i.test(raw) ? 'Codex needs a new sign-in before retrying.'
+      : raw.length > 130 ? raw.slice(0,127)+'…' : raw;
+    const extra = [short !== raw ? raw : '',log].filter(Boolean).join(' · ');
+    return esc(short)+(extra ? `<details class="log"><summary>Technical details</summary>${esc(extra)}</details>` : '');
+  };
+  const openQuestions = new Set([...$('liveList').querySelectorAll('details.reply[open]')].map(x => x.dataset.job));
+  const question = j => {
     const open = `<a class="btn ${j.chatOnly ? 'primary' : 'ghost'} small" href="${esc(j.m.session_url || 'https://claude.ai/code')}" target="_blank" rel="noopener">Open the chat ↗</a>`;
-    out.push(j.chatOnly
+    const questionOpen = openQuestions.has(j.m.id);
+    return (j.chatOnly
       ? row('wait', `Needs you in the Claude app · ${esc(j.m.id)}`, `${esc(j.m.blocked || 'waiting on you')}<br>This run is in a Claude chat — answer it there.`, `<div class="row2">${open}</div>`)
-      : row('wait', `Needs you · ${esc(j.m.id)}`, esc(j.m.blocked || 'waiting on you'),
-        `<details class="ctx" data-ctx="${esc(j.m.id)}" data-ctxpath="${esc(j.m.context || '')}"><summary>See what it picked</summary><div class="ctxb">Loading…</div></details><div class="row2"><input placeholder="Your answer" data-ans-in="${esc(j.m.id)}"><button class="btn primary small" data-ans="${esc(j.m.id)}">Send</button>${j.m.where === 'chat' && j.m.session_url ? open : ''}</div>`));
+      : row('wait', `${esc(j.m.id)}`, reason(j.m.blocked,j.failure?.m.error),
+        `<details class="reply" data-job="${esc(j.m.id)}"${questionOpen?' open':''}><summary>Review &amp; respond</summary>${j.failure ? retry(j.failure) : ''}<details class="ctx" data-ctx="${esc(j.m.id)}" data-ctxpath="${esc(j.m.context || '')}"><summary>See what it picked</summary><div class="ctxb">Loading…</div></details><div class="row2"><input placeholder="Your answer" data-ans-in="${esc(j.m.id)}"><button class="btn primary small" data-ans="${esc(j.m.id)}">Send</button>${j.m.where === 'chat' && j.m.session_url ? open : ''}</div></details>`, jobTime(j)));
   }
+  out.push(...blocked.map(question));
+  if (!any && !done.length) out.push('<div class="nempty">You’re all caught up for today.</div>');
   if (run.length || wait.length) sec('Building');
   for (const r of run) {
     const L = r.L || {};
@@ -244,16 +292,21 @@ function drawLive(rows, blocked, lv, hist = []) {
   if (lim.length) sec('Paused');
   for (const r of lim) out.push(row('wait', title(r), esc(r.m.error || 'paused at a usage limit — continues by itself'), '', r.m.finished || r.m.added));
   if (bad.length) sec('Failed');
-  for (const r of bad) out.push(row('err', title(r), esc(r.m.error || 'failed'),
+  for (const r of bad) out.push(row('err', title(r), reason(r.m.error || 'failed'),
     `<div class="row2"><button class="btn ghost small" data-retry="${esc(r.name)}">Retry</button></div>`, r.m.finished || r.m.added));
   if (done.length) sec('Ready');
   for (const r of done) out.push(row('ok', title(r), `ready${r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''} — open Studio`, '', r.m.finished));
+  const archive = (id,label,content) => '<details class="archive" id="'+id+'"'+($(id)?.open?' open':'')+'><summary>'+label+'</summary>'+content+'</details>';
+  if (older.length) out.push(archive('olderQuestions','Older questions ('+older.length+')',older.map(question).join('')));
+  if (hist.length) out.push(archive('olderActivity','Recent history ('+hist.length+')',histHtml(hist)));
   const keep = {}; $('liveList').querySelectorAll('details.ctx[open]').forEach(x => keep[x.dataset.ctx] = 1);
   // never wipe an answer being typed (editor 2026-12-01: typed "Build it", sent, nothing happened — the 20 s redraw had emptied the box)
   const typed = {}; $('liveList').querySelectorAll('[data-ans-in]').forEach(x => { if (x.value) typed[x.dataset.ansIn] = x.value });
   const act = document.activeElement;
   if (act && act.matches && act.matches('#liveList [data-ans-in]')) return;      // typing right now: redraw on the next poll
-  $('liveList').innerHTML = out.join('') + histHtml(hist);
+  const openLogs = new Set([...$('liveList').querySelectorAll('details.log[open]')].map(el => el.closest('.b').querySelector('.h').textContent));
+  $('liveList').innerHTML = out.join('');
+  $('liveList').querySelectorAll('details.log').forEach(el => { el.open = openLogs.has(dmyText(el.closest('.b').querySelector('.h').textContent)) });
   $('liveList').querySelectorAll('[data-ans-in]').forEach(x => { if (typed[x.dataset.ansIn]) x.value = typed[x.dataset.ansIn] });
   $('liveList').querySelectorAll('details.ctx').forEach(x => { if (keep[x.dataset.ctx]) { x.open = true; loadCtx(x) } });
 }
@@ -264,10 +317,10 @@ $('artPrompt').addEventListener('click', e => {
 // the Notifications page (editor 2026-12-01): the bell (every tab) or a tap on the live bar opens it
 function histHtml(hist) {
   if (!hist.length) return '';
-  const W = { done: ['ok', 'ready'], failed: ['err', 'failed'], limited: ['wait', 'paused'], retry: ['wait', 'retrying'] };
-  return `<div class="nsec">Earlier</div>` + hist.sort((a, b) => (b.m.finished || b.m.added || '').localeCompare(a.m.finished || a.m.added || '')).map(r => {
+  const W = { running: ['wait','Last reported running'], pending: ['wait','Last reported queued'], done: ['ok', 'ready'], failed: ['err', 'failed'], limited: ['wait', 'paused'], retry: ['wait', 'retrying'] };
+  return hist.sort((a, b) => (b.m.finished || b.m.added || '').localeCompare(a.m.finished || a.m.added || '')).map(r => {
     const [d, w] = W[r.st] || ['wait', r.st];
-    return `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${esc(KIND_WORD[r.m.kind] || r.m.kind)} · ${esc(r.m.slug)}</div><div class="d">${w}${r.st === 'failed' && r.m.error ? ' — ' + esc(r.m.error.slice(0, 160)) : r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''}</div><div class="tm">${esc(whenIST(r.m.finished || r.m.added))}</div></div></div>` }).join('');
+    return `<div class="lrow"><span class="dot ${d}"></span><div class="b"><div class="h">${esc(KIND_WORD[r.m.kind] || r.m.kind)} · ${esc(r.m.slug)}</div><div class="d">${esc(w)}${r.st === 'failed' && r.m.error ? ' — ' + esc(r.m.error.slice(0, 160)) : r.m.verdict ? ' · ' + esc(r.m.verdict.slice(0, 80)) : ''}</div><div class="tm">${esc(whenIST(r.m.finished || r.m.added))}</div></div></div>` }).join('');
 }
 // what a blocked run has drafted, shown under its question (editor 2026-12-01: "the post which is asking my input — where do I see
 // the news selected"): the job's `context` file, else the pre/post-market picks (news/inbox/<id>/picks.md) or the deep-dive menu
@@ -287,6 +340,7 @@ async function loadCtx(el) {
 }
 document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.ctx') && e.target.open) loadCtx(e.target) }, true);
 function openNotes() { liveOpen = true; $('noteSheet').classList.remove('hide'); document.body.style.overflow = 'hidden'; pollLive(300) }
+document.addEventListener('keydown',e=>{ if(liveOpen && e.key==='Escape') closeNotes() });
 function closeNotes() { liveOpen = false; $('noteSheet').classList.add('hide'); document.body.style.overflow = '' }
 $('liveSum').onclick = openNotes; $('bell').onclick = openNotes; $('noteClose').onclick = closeNotes;
 $('liveList').addEventListener('click', async e => {
@@ -307,7 +361,7 @@ $('liveList').addEventListener('click', async e => {
     catch (err) { rt.disabled = false; rt.textContent = 'Retry failed — tap again' }
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollLive(300) });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(300); if (cfg().tok && store.get(K.tab)==='studio' && subOf('studio')==='analytics') loadAnalytics(true) } });
 
 // ---------- Edit sheet: change a carousel slide inside the app (editor 2026-11-26: "can this be prompted inside the app rather
 // than leaving the app to Claude … same goes for colour and all other changes") ----------
@@ -586,7 +640,13 @@ function boot() {
   $('setup').classList.toggle('hide', on); $('app').classList.toggle('hide', !on);
   $('repoLbl').textContent = on ? `${c.repo} · ${c.branch} · app ${APP_VERSION}` : '';
   $('who').textContent = '';
-  if (on) { pollLive(800); showTab(store.get(K.tab) || 'today'); api('/user').then(u => $('who').textContent = '@' + u.login).catch(() => {}) }
+  if (!on) {
+    clearTimeout(liveTimer); clearTimeout(analyticsTimer); analyticsLoad++; analyticsRuns = [];
+    liveJobs = {}; liveReq = {}; chatJobs = []; chatScan = 0;
+    for (const id of ['bell','live','artPrompt']) $(id).classList.add('hide');
+    $('liveList').replaceChildren();
+  }
+  if (on) { $('bell').classList.remove('hide'); pollLive(800); showTab(store.get(K.tab) || 'today'); api('/user').then(u => $('who').textContent = '@' + u.login).catch(() => {}) }
 }
 $('connect').onclick = async () => {
   const tok = $('tok').value.trim(), repo = $('repo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, ''), branch = $('branch').value.trim() || 'main';
@@ -641,7 +701,7 @@ const SEEDREAM_TRIAL_BUDGET = { month: "2026-12", usd: 5 };
 async function seedreamUsage() {
   const month = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
   const [ledger, trial] = await Promise.all([
-    fileText(`studio/model-usage/${month}.json`).then(JSON.parse).catch(error => {
+    usageFile(`studio/model-usage/${month}.json`).catch(error => {
       if (error.status === 404) return {};
       throw error;
     }),
@@ -742,7 +802,7 @@ async function usageAvg() {
 // ---------- Studio post analytics ----------
 const ANALYTICS_MODELS = {
   opus: 'Opus', astra: 'Astra', sol: 'Sol', sonnet: 'Sonnet', deepseek: 'DeepSeek',
-  seedream: 'Seedream', haiku: 'Haiku', 'claude-other': 'Claude unallocated', 'codex-other': 'Codex unallocated',
+  seedream: 'Seedream', seedance: 'Seedance', haiku: 'Haiku', 'claude-other': 'Claude unallocated', 'codex-other': 'Codex unallocated',
   'codex-account': 'Codex 5-hour quota', 'codex-model-unknown': 'Codex tokens (model unknown)',
 };
 const PRIMARY_MODELS = ['codex-account', 'sol', 'opus', 'astra', 'sonnet', 'deepseek'];
@@ -770,7 +830,7 @@ function analyticsAction(run) {
 const QUOTA_READING = { pending: 'Awaiting final reading', unavailable: 'Quota unavailable',
   'window-reset': 'Quota window reset', 'quota-increased': 'Remaining quota increased' };
 const metricNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
-const tokenNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
+const tokenNumber = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const analyticsDay = 86400000, analyticsOffset = 330 * 60000; // IST has no daylight saving
 let analyticsRuns = [], analyticsLoad = 0, analyticsTimer = 0;
 function analyticsPeriod(offset, now = Date.now()) {
@@ -832,7 +892,7 @@ function analyticsTile(key, metric, average, seedreamAverage = null) {
     if (average != null) notes.push(`${analyticsPercent(average)} avg / fully measured post`);
   } else {
     if (average != null) notes.push(`${analyticsPercent(average)} avg / measured post`);
-    if (['deepseek', 'seedream'].includes(key) && metric.used) value = metric.spend.size ? [...metric.spend].map(money).join(' + ') : 'Unavailable';
+    if (['deepseek', 'seedream','seedance'].includes(key) && metric.used) value = metric.spend.size ? [...metric.spend].map(money).join(' + ') : 'Unavailable';
     if (key === 'seedream' && metric.used) {
       if (metric.spend.has('USD')) value = `Est. ${seedreamDollars(metric.spend.get('USD'))}`;
       notes.push(seedreamBreakdown(metric, false));
@@ -845,11 +905,11 @@ function analyticsTile(key, metric, average, seedreamAverage = null) {
   return `<div class="analytics-metric"><dt>${ANALYTICS_MODELS[key]}</dt><dd>${esc(value)}</dd>${notes.length ? `<small>${esc(notes.join(' · '))}</small>` : ''}</div>`;
 }
 function analyticsKeys(rows) {
-  return [...PRIMARY_MODELS, ...['seedream', 'haiku', 'claude-other', 'codex-other', 'codex-model-unknown']
-    .filter(key => rows.some(row => row.model === key))];
+  return [...PRIMARY_MODELS, ...['seedream', 'seedance', 'haiku', 'claude-other', 'codex-other', 'codex-model-unknown']]
+    .filter(key => rows.some(row => row.model === key));
 }
 function analyticsAttempts(post) {
-  const items = post.attempts.filter(attempt => attempt.phase);
+  const items = post.attempts;
   if (!items.length) return '';
   return `<details class="analytics-help"><summary>Usage by build attempt</summary><ul>${items.map(attempt => {
     const quota = attempt.measurements.find(row => row.model === 'codex-account');
@@ -858,8 +918,8 @@ function analyticsAttempts(post) {
       : QUOTA_READING[quota?.reading] || 'Quota unavailable';
     const image = analyticsMetric(attempt.measurements, 'seedream', 1);
     const artwork = image.used ? ` · Seedream ${seedreamBreakdown(image)}` : '';
-    const tokens = sol.tokens == null ? '' : ` · Sol ${tokenNumber.format(sol.tokens)} tokens${sol.tokensPartial ? ' (partial)' : ''}`;
-    return `<li>${esc(ANALYTICS_PHASES[attempt.phase] || attempt.phase)} · ${esc(budget + tokens + artwork)}</li>`;
+    const tokens = ' · '+tokenLabel(textUsage(attempt.measurements).total)+' text tokens' + (sol.tokens == null ? '' : ` · Sol ${tokenNumber.format(sol.tokens)} tokens${sol.tokensPartial ? ' (partial)' : ''}`);
+    return `<li>${esc(ANALYTICS_PHASES[attempt.phase] || attempt.phase || 'Build')} · ${esc(budget + tokens + artwork)}</li>`;
   }).join('')}</ul></details>`;
 }
 function analyticsByAction(runs) {
@@ -881,8 +941,12 @@ function analyticsByAction(runs) {
         .filter(key => group.measurements.some(row => row.model === key))
         .map(key => analyticsTile(key, analyticsMetric(group.measurements, key, group.attempts))).join('')}</dl>`).join('')}</details>`;
 }
+// Request raw JSON so large usage files still load above the Contents API's 1 MB base64 cutoff.
+async function usageFile(path) {
+  const {repo,branch} = cfg();
+  return api(`/repos/${repo}/contents/${path}?ref=${encodeURIComponent(branch)}`, {headers:{Accept:'application/vnd.github.raw+json'}});
+}
 async function monthlyAnalytics(start, end) {
-  const { repo, branch } = cfg();
   const cursor = new Date(start + analyticsOffset);
   cursor.setUTCDate(1);
   const months = [];
@@ -890,14 +954,59 @@ async function monthlyAnalytics(start, end) {
     months.push(cursor.toISOString().slice(0, 7));
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
   }
-  const partitions = await Promise.all(months.map(month => api(
-    `/repos/${repo}/contents/studio/model-usage/${month}.json?ref=${encodeURIComponent(branch)}`,
-    { headers: { Accept: 'application/vnd.github.raw+json' } }
-  ).catch(error => { if (error.status === 404) return {}; throw error; })));
+  const partitions = await Promise.all(months.map(month => usageFile(`studio/model-usage/${month}.json`)
+    .catch(error => { if (error.status === 404) return {}; throw error; })));
   return Object.assign({}, ...partitions.map(partition => partition.runs || {}));
 }
+const shortTokens = new Intl.NumberFormat('en-US', {notation:'compact', maximumFractionDigits:2});
+const tokenLabel = n => Number.isFinite(n) ? shortTokens.format(n) : '—';
+function textUsage(rows) {
+  const text = rows.filter(r => !['seedance','seedream','codex-account'].includes(r.model));
+  const readings = text.filter(r => Number.isFinite(r.tokens));
+  return { total: readings.length ? readings.reduce((sum,r) => sum+r.tokens,0) : null,
+    partial: !readings.length || text.some(r => !Number.isFinite(r.tokens) || r.tokens_partial) };
+}
+function flashStats(rows) {
+  const flash = rows.filter(r => r.model === 'deepseek');
+  const stages = flash.flatMap(r => Array.isArray(r.per_stage) ? r.per_stage : []);
+  const meters = flash.filter(r => Number.isFinite(r.detail?.cache_read) && r.tokens > 0);
+  const total = meters.reduce((sum,r) => sum+r.tokens,0);
+  return { stages, cached: total ? Math.round(1000*meters.reduce((sum,r) => sum+r.detail.cache_read,0)/total)/10 : null,
+    blocked: stages.filter(s => s.blocked || s.status === 'failed').length,
+    drafts: stages.filter(s => s.stage === 'copy-v2').length,
+    cut: stages.reduce((sum,s) => sum+(Number(s.compacted_chars)||0),0) };
+}
+function usageOverview(posts, rows) {
+  const measured = posts.map(p => textUsage(p.measurements).total).filter(Number.isFinite).sort((a,b) => a-b);
+  const mid = Math.floor(measured.length/2);
+  const median = measured.length % 2 ? measured[mid] : measured.length ? (measured[mid]+measured[mid-1])/2 : null;
+  const usage = textUsage(rows), f = flashStats(rows);
+  const values = [['Text tokens',tokenLabel(usage.total)],['Median / post',tokenLabel(median)],
+    ['Flash cache', f.cached == null ? '—' : f.cached+'%']];
+  const attempts = posts.reduce((sum,p) => sum+p.count,0);
+  const extra = attempts-posts.length;
+  const retries = posts.flatMap(p=>p.attempts).filter(a=>a.action==='retry-build').length;
+  return `<div class="usageStrip">${values.map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>
+    <p class="hint">${posts.length} ${posts.length===1?'post':'posts'} · ${attempts} ${attempts===1?'attempt':'attempts'} · ${extra} extra · ${retries} explicit retries</p>
+    ${f.stages.length ? `<p class="hint">${f.drafts} V2 drafts · ${f.blocked} stopped stages${f.cut ? ' · '+tokenLabel(f.cut)+' characters trimmed' : ''}</p>` : ''}
+    <p class="hint">${usage.partial?'Partial readings. ':''}Recorded text only. Media and account quotas are separate.</p>`;
+}
+function stageDetails(rows) {
+  const {stages}=flashStats(rows);
+  if (!stages.length) return '';
+  return `<details class="analytics-help"><summary>Flash stages (${stages.length})</summary>${stages.map(s=>{
+    const complete=[s.input,s.cache_read,s.output].every(Number.isFinite);
+    const tokens=complete ? s.input+s.output+s.cache_read : null;
+    const over=complete && s.token_limit>0 && tokens>=s.token_limit;
+    const status=over?'Limit reached':s.blocked?'Blocked':s.status||'Unknown';
+    return `<div class="stageLine"><div><b>${esc(s.stage||'Stage')}</b><small>${esc(status)} · ${esc(s.turns??'—')} calls</small></div>
+      <div>${complete ? tokenLabel(tokens)+' tokens' : 'Partial reading'}<small>${s.token_limit>0 ? tokenLabel(s.token_limit)+' limit' : ''}</small></div></div>`;
+  }).join('')}</details>`;
+}
 function renderAnalytics() {
-  const period = analyticsPeriod(Number($('analyticsPeriod').value));
+  const range = $('analyticsPeriod').value;
+  const period = analyticsPeriod(range === 'today' ? 0 : Number(range));
+  if (range === 'today') period[0] = period[1] - analyticsDay;
   $('analyticsDates').textContent = `${dmy(period[0])} – ${dmy(period[1] - 1)} · IST`;
   const format = $('analyticsFormat').value;
   const posts = postAnalytics(analyticsRuns, period, format);
@@ -907,8 +1016,11 @@ function renderAnalytics() {
   });
   const runs = posts.reduce((total, post) => total + post.count, 0);
   const rows = posts.flatMap(post => post.measurements);
+  const expanded = new Set([...$('analyticsPosts').querySelectorAll('.analytics-post[open]')].map(e=>e.dataset.slug));
+  const folded = new Set([...$('analyticsPosts').querySelectorAll('details.analytics-help[open]')].map(el=>JSON.stringify([el.closest('.analytics-post').dataset.slug, el.querySelector('summary').textContent.split(' (')[0]])));
   const summary = $('analyticsSummary');
-  summary.innerHTML = posts.length ? `<p class="hint analytics-help">${posts.length} tracked ${posts.length === 1 ? 'post' : 'posts'} · ${runs} ${runs === 1 ? 'build' : 'builds'}</p>
+  summary.innerHTML = posts.length ? `${usageOverview(posts,rows)}
+    <details class="analytics-help" id="providerTotals"${$('providerTotals')?.open?' open':''}><summary>Usage by provider</summary>
     <dl class="analytics-metrics">${analyticsKeys(rows).map(key => {
       const metric = analyticsMetric(rows, key, runs);
       let average = null;
@@ -924,11 +1036,18 @@ function renderAnalytics() {
         ? posts.filter(post => post.measurements.some(row => row.model === 'seedream')).length : 0;
       const averageImageSpend = imagePosts && metric.spend.has('USD') ? metric.spend.get('USD') / imagePosts : null;
       return analyticsTile(key, metric, average, averageImageSpend);
-    }).join('')}</dl>${analyticsByAction(actionRuns)}` : '<div class="empty">No tracked activity in this period.</div>';
-  $('analyticsPosts').innerHTML = posts.map(post => `<article class="card analytics-post">
-    <h3>${esc(post.title || post.slug)}</h3><p class="hint">${esc(dmy(post.at))} · ${post.count} ${post.count === 1 ? 'build' : 'builds'}${post.status && post.status !== 'done' ? ` · ${esc(post.status)}` : ''}</p>
-    ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key, post.count))).join('')}</dl>` : '<p class="hint analytics-help">No model readings for this post.</p>'}
-    ${analyticsAttempts(post)}</article>`).join('');
+    }).join('')}</dl></details>${analyticsByAction(actionRuns)}` : '<div class="empty">No tracked activity in this period.</div>';
+  $('analyticsPosts').innerHTML = posts.length ? '<h3 class="usageHeading">Usage by post</h3>' + posts.map(post => {
+    const usage = textUsage(post.measurements);
+    return `<details class="card analytics-post" data-slug="${esc(post.slug)}"${expanded.has(post.slug)?' open':''}>
+      <summary><span><b>${esc(post.title || post.slug)}</b><small>${esc(dmy(post.at))} · ${post.count} ${post.count===1?'attempt':'attempts'}${post.status && post.status !== 'done' ? ' · '+esc(post.status) : ''}</small></span>
+      <strong>${tokenLabel(usage.total)}<small>${usage.partial?'partial':'tokens'}</small></strong></summary>
+      ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key, post.count))).join('')}</dl>` : '<p class="hint">No readings.</p>'}
+      ${stageDetails(post.measurements)}${analyticsAttempts(post)}</details>`;
+  }).join('') : '';
+  for (const el of $('analyticsPosts').querySelectorAll('details.analytics-help')) {
+    el.open = folded.has(JSON.stringify([el.closest('.analytics-post').dataset.slug, el.querySelector('summary').textContent.split(' (')[0]]));
+  }
 }
 // A build that is still running reports what it has used so far in live.json (the `live` branch, pushed every 40 s):
 // shown as a running post, replaced by the ledger entry when the run finishes (editor 2026-12-04).
@@ -936,7 +1055,7 @@ async function liveAnalyticsRuns() {
   try {
     const { repo } = cfg();
     const live = await api(`/repos/${repo}/contents/live.json?ref=live`).then(r => JSON.parse(utf8b64(r.content)));
-    return (live.runs || []).filter(run => run.status === 'running' && Array.isArray(run.measurements) && run.measurements.length)
+    return (freshLive(live) ? live.runs || [] : []).filter(run => run.status === 'running' && Array.isArray(run.measurements) && run.measurements.length)
       .map(run => ({ at: run.started || live.updated, slug: run.slug, title: run.slug,
         kind: ['reel', 'poster', 'menu', 'study'].includes(run.kind) ? run.kind : 'carousel',
         id: `${run.id}:${run.attempt || 1}`, phase: run.phase, process: run.kind, action: run.action,
@@ -952,7 +1071,7 @@ async function loadAnalytics(quiet) {
   try {
     const [from, to] = analyticsPeriod(0);
     const [ledger, monthly, running] = await Promise.all([
-      fileText('studio/carousel-usage.json').then(JSON.parse).catch(error => { if (error.status === 404) return {}; throw error; }),
+      usageFile('studio/carousel-usage.json').catch(error => { if (error.status === 404) return {}; throw error; }),
       monthlyAnalytics(from - 7 * analyticsDay, to),
       liveAnalyticsRuns()
     ]);
@@ -960,7 +1079,7 @@ async function loadAnalytics(quiet) {
     const finished = { ...ledger.runs, ...monthly };
     analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
     renderAnalytics();
-    if (running.length) analyticsTimer = setTimeout(() => { if (store.get('rm.sub.studio') === 'analytics') loadAnalytics(true) }, 40000);
+    analyticsTimer = setTimeout(() => { if (store.get(K.tab)==='studio' && subOf('studio')==='analytics' && !document.hidden) loadAnalytics(true) }, running.length ? 40000 : 180000);
   } catch (error) {
     if (serial !== analyticsLoad) return;
     analyticsRuns = [];
@@ -2411,20 +2530,25 @@ async function loadNow(paths) {
   clearTimeout(nowTimer);
   const reqs = paths.filter(p => /^studio\/schedule\/now\/[^/]+\.json$/.test(p)).sort().reverse();
   const last = reqs.length ? await jsonAt(reqs[0]) : null;
-  const busy = last && (last.status === 'pending' || last.status === 'running' || !last.status);
+  const current = last && (sameStudioDay(last.added) || mins(last.started || last.added) < 15);
+  const busy = current && (last.status === 'pending' || last.status === 'running' || !last.status);
   $('nowGo').disabled = !!busy; $('nowGo').textContent = busy ? 'Working…' : 'Top 5 now';
   if (busy) {
     const mins = Math.max(0, Math.round((Date.now() - Date.parse(last.added)) / 60000));
     msg('nowMsg', 'info', last.status === 'running' ? `Sol is reading the news… (${mins} min so far, about 3 in all)` : `Waiting for GitHub to start the run… (${mins} min)${mins > 4 ? ' — taking long: check the market-now run in GitHub → Actions' : ''}`);
     if (store.get(K.tab) === 'today') nowTimer = setTimeout(loadPlan, 15000);
-  } else if (last && last.status === 'failed') msg('nowMsg', 'err', esc(last.error || 'The run failed.'));
+  } else if (current && last.status === 'failed') msg('nowMsg', 'err', esc(last.error || 'The run failed.'));
   else clearMsg('nowMsg');
-  // newest finished brief (from any request)
+  // Only a current IST brief belongs in Market now. Earlier results remain in history.
   for (const r of reqs.slice(0, 6)) {
+    if (last?.added && !current) break;
     const m = r === reqs[0] ? last : await jsonAt(r);
-    if (m && m.status === 'done' && m.result) { const b = await jsonAt(m.result); if (b) { drawBrief(b, m.result); drawHistory(paths); return } }
+    if (m?.status === 'done' && m.result && sameStudioDay(m.finished || m.added)) {
+      const b = await jsonAt(m.result);
+      if (b && sameStudioDay(b.date || m.result.split('/')[2])) { drawBrief(b, m.result); drawHistory(paths); return }
+    }
   }
-  $('nowBrief').innerHTML = ''; drawHistory(paths);
+  nowBrief = null; $('nowBrief').innerHTML = ''; drawHistory(paths);
 }
 // earlier briefs (editor 2026-11-27: "an expand bar which when clicked shows the older information")
 let histOpen = false, histCache = {};
@@ -3460,8 +3584,6 @@ $('chatList').onclick = e => {
   const r = e.target.closest('[data-retry]'); if (r) { const m = chatMsgs().find(x => x.id === r.dataset.retry); if (m) chatSend(m.text, m.images || [], m.id) }
 };
 setInterval(() => { document.querySelectorAll('#chatList [data-since]').forEach(el => { const s = el.dataset.since; if (s) el.textContent = `Sol is working… ${Math.max(0, Math.round((Date.now() - Date.parse(s)) / 1000))}s` }) }, 1000);
-let fabY = 0;       // the chat button tucks away while you scroll down and returns when you scroll up (it never sits on a button you are about to tap)
-window.addEventListener('scroll', () => { const y = window.scrollY, f = $('chatFab'); f.classList.toggle('away', y > fabY + 6 && y > 120); if (y < fabY - 6 || y <= 120) f.classList.remove('away'); fabY = y }, { passive: true });
 if (window.visualViewport) { visualViewport.addEventListener('resize', chatViewport); visualViewport.addEventListener('scroll', chatViewport) }
 const _bootBeforeChat = boot; boot = function () { _bootBeforeChat(); chatInit() };
 chatInit();
