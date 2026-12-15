@@ -545,6 +545,13 @@ h1 .logo,.btn.primary,.tabs,.chatfab{box-shadow:none}
 #calToday .scheduled span{font-size:10px;color:#6d8d82}
 #calToday .cal .o{min-width:52px}
 #calToday .cal .t{font-variant-numeric:tabular-nums;color:var(--sub);font-size:13px}
+#topicForm{display:flex;gap:8px;margin:10px 0 0}
+#flowTopic{flex:1;min-width:0}
+#topicForm #topicAdd{width:auto;white-space:nowrap}
+#topicList .queueRow{display:flex;gap:12px;border-top:1px solid var(--line);margin-top:10px;padding-top:10px;font-size:14px;overflow-wrap:anywhere}
+.queueRow small{color:var(--sub);flex:none}
+#topicList summary{margin-top:10px;font-size:13px;cursor:pointer}
+@media(max-width:380px){#topicForm{flex-direction:column}}
 #marketNow>input{margin-top:6px}
 [data-pane=today] .btn.primary{min-height:42px;padding:10px;font-size:15px}
 [data-pane=today] .mbuild{margin:10px 0}
@@ -563,7 +570,8 @@ h1 .logo,.btn.primary,.tabs,.chatfab{box-shadow:none}
  #calCard{grid-column:1;grid-row:2/4;align-self:stretch}
  #walletCard,#marketNow{grid-column:2}
  #walletCard{grid-row:2}
- #marketNow{grid-row:3}
+ #sankeyCard{grid-column:2;grid-row:3}
+ #marketNow{grid-column:1/-1;grid-row:4}
  #calToday .cal span{padding:9px 0}
  [data-pane]:not([data-pane=today]){max-width:860px;margin:auto}
 }
@@ -630,6 +638,15 @@ h1 .logo,.btn.primary,.tabs,.chatfab{box-shadow:none}
         <p class="hint" id="calHint" style="margin:0 0 6px">—</p>
         <div id="calToday"></div>
         <details class="analytics-help"><summary>Upcoming NSE holidays</summary><div id="calHol"><div class="empty">Loading…</div></div></details>
+      </div>
+      <div class="card" id="sankeyCard">
+        <div class="switch"><h2>Sankey chart</h2><span class="hint" id="flowTime">11 am IST</span></div>
+        <form id="topicForm">
+          <input id="flowTopic" type="text" maxlength="180" required aria-label="Sankey chart topic" placeholder="Where does ₹100 of GST go?">
+          <button type="submit" class="btn primary small" id="topicAdd">Queue topic</button>
+        </form>
+        <div class="msg" id="topicMsg" role="status"></div>
+        <div id="topicList" aria-live="polite"></div>
       </div>
       <div class="card" id="marketNow">
         <h2>Market now</h2>

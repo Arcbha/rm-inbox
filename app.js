@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-15b';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-15c';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -620,6 +620,8 @@ async function loadCalendar(paths, rec) {
   const names = (hol && hol.names) || {}, dates = hol ? Object.entries(hol).filter(([k, v]) => /^\d{4}$/.test(k) && Array.isArray(v)).flatMap(([, v]) => v) : [];
   const closed = weekend || dates.includes(today), hday = dates.includes(today);
   const runs = (rec && rec.runs) || [];
+  const chart = runs.find(r => r.id === 'flowviz');
+  if (chart && $('flowTime')) $('flowTime').textContent = chart.enabled === false ? 'Paused' : clock(chart.at) + ' IST';
   // a run skips today when today isn't one of its days, or it is a market-days run on an NSE holiday (Finance_Repo engine/schedule.py _due)
   const skips = r => !(r.days || 'mon,tue,wed,thu,fri').split(',').includes(WD[wd]) || (r.market_days && hday);
   const live = runs.filter(r => CAL_RUNS.some(([id]) => id === r.id) && r.enabled !== false && !skips(r));
@@ -2282,6 +2284,45 @@ let shelf = [], bmArt = [], artPick = new Set(), planPaths = [], planSha = {}, p
 const ART_RUNS = () => ({ ...RUNS, midday: { msg: 'ddMidMsg', art: 'ddMidArt', name: 'Midday deep-dive' }, evening: { msg: 'ddEveMsg', art: 'ddEveArt', name: 'Evening deep-dive' } });
 const RUNS = { premarket: { hint: 'pmHint', btn: 'pmToggle', msg: 'pmMsg', art: 'pmArt', go: 'pmBuild', name: 'Pre-market' }, postmarket: { hint: 'poHint', btn: 'poToggle', msg: 'poMsg', art: 'poArt', go: 'poBuild', name: 'Post-market' } };
 
+const topicDir = 'studio/schedule/flow-topics/';
+let topicItems = [], topicVersion = 0;
+function renderTopics() {
+  const pending = topicItems.filter(t => t.status === 'queued');
+  const last = topicItems.filter(t => t.status === 'assigned').at(-1);
+  const row = (label,t) => `<div class="queueRow"><small>${esc(label)}</small><span>${esc(t.topic)}</span></div>`;
+  $('topicList').innerHTML = (pending.length ? row('Up next',pending[0]) : '') +
+    (pending.length > 1 ? `<details><summary>${pending.length - 1} more queued</summary>${pending.slice(1).map((t,i) => row('#'+(i+2),t)).join('')}</details>` : '') +
+    (last ? row('Assigned · '+fmtDate(last.slug.slice(5)),last) : '');
+}
+async function loadTopics(paths) {
+  const version = ++topicVersion;
+  const queue = paths.filter(p => p.startsWith(topicDir) && p.endsWith('.json')).sort();
+  const items = await Promise.all(queue.map(jsonAt));
+  if (version !== topicVersion) return;
+  topicItems = items.filter(t => t?.topic && (t.status === 'queued' || (t.status === 'assigned' && t.slug)));
+  renderTopics();
+}
+if ($('topicForm')) $('topicForm').onsubmit = async e => {
+  e.preventDefault();
+  const field = $('flowTopic'), button = $('topicAdd');
+  const topic = field.value.trim().replace(/\s+/g,' ');
+  if (button.disabled || !topic) return;
+  if (topicItems.some(t => t.status === 'queued' && t.topic.toLowerCase() === topic.toLowerCase()))
+    return msg('topicMsg','info','Already queued.');
+  button.disabled = field.disabled = true;
+  const item = {topic, status:'queued', added:new Date().toISOString()};
+  try {
+    const path = topicDir + stamp() + '-' + crypto.randomUUID() + '.json';
+    await commitFiles([{path, b64:b64utf8(JSON.stringify(item,null,2)+'\n')}], 'rm-inbox: queue a Sankey topic');
+    topicVersion++;
+    topicItems.push(item);
+    field.value = '';
+    renderTopics();
+    msg('topicMsg','ok','Queued for a daily chart.');
+  } catch (err) { msg('topicMsg','err',esc(err.message || 'Could not queue topic.')) }
+  finally { button.disabled = field.disabled = false }
+};
+
 async function loadPlan() {
   if (!cfg().tok) return;
   if (planLoading) { planAgain = true; return }
@@ -2291,6 +2332,7 @@ async function loadPlan() {
     const tree = await api(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
     const blobs = tree.tree.filter(t => t.type === 'blob'), paths = planPaths = blobs.map(t => t.path);
     planSha = Object.fromEntries(blobs.map(t => [t.path, t.sha]));
+    if ($('topicList')) loadTopics(paths).catch(() => msg('topicMsg','err','Queue unavailable.'));
     loadNow(paths).catch(e => msg('nowMsg', 'err', esc(e.message)));
     const errOf = p => paths.includes(p.replace(/\.json$/, '.error.txt'));
     // pre- and post-market switches (recurring.json)
@@ -2305,11 +2347,12 @@ async function loadPlan() {
     }
     loadDeepDives(paths, rec, t0).catch(e => msg('ddMidMsg', 'err', esc(e.message)));
     loadCalendar(paths, rec).catch(e => { $('calHol').innerHTML = `<div class="empty">${esc(e.message)}</div>` });
-    // artwork: shelf (newest 40) + uploads the Action hasn't filed yet
-    const artJson = paths.filter(p => /^studio\/artwork\/[^/]+\/art\.json$/.test(p) && !p.startsWith('studio/artwork/queue/')).sort().reverse().slice(0, 40);
+    // artwork: full shelf + uploads the Action hasn't filed yet
+    const artJson = paths.filter(p => /^studio\/artwork\/[^/]+\/art\.json$/.test(p) && !p.startsWith('studio/artwork/queue/')).sort().reverse();
     const fresh = (await Promise.all(artJson.map(jsonAt))).filter(Boolean).sort((a, b) => (b.added || '').localeCompare(a.added || ''));
     if (!pickBusy && (tapAt.art || 0) < t0) shelf = fresh;
-    const bmJson = paths.filter(p => /^bookmarks\/[^/]+\/bookmark\.json$/.test(p)).sort().reverse().slice(0, 60);
+    const unavailable = new Set(fresh.filter(a => ['picked','used'].includes(a.status)).map(a => a.bookmark));
+    const bmJson = paths.filter(p => !unavailable.has(p.split('/')[1]) && /^bookmarks\/[^/]+\/bookmark\.json$/.test(p)).sort().reverse().slice(0, 60);
     const have = Object.fromEntries(bmArt.map(b => [b.id, b]));
     bmArt = (await Promise.all(bmJson.map(p => have[p.split('/')[1]] || jsonAt(p)))).filter(b => b && (b.images || []).length);
     drawPicks();
@@ -2722,7 +2765,7 @@ function drawUpcoming(items, queued, builds = []) {
 // Finance_Repo bookmarks/<id>/bookmark.json {id, url, note, source, images, added} + bookmarks/<id>/01.jpg …
 // No Action processes them and no agent reads them (Finance_Repo bookmarks/README.md).
 let bmShots = [], bms = [], bmPaths = [], bmShown = 60, bmSrc = 'unused', bmThumb = {}, bmLoading = false;
-const BM_SRC = [['unused', 'Not used'], ['used', 'Used']];      // editor 2026-11-27: only two sections; screenshots and uploads are the same thing
+const BM_SRC = [['unused', 'Unused'], ['used', 'Used'], ['picked', 'In progress']];
 let bmSel = null, bmEdit = null, bmRedrawLater = false;   // select mode: Set of bookmark ids (bulk delete, editor 2026-11-28) · id whose note is being edited
 let bmUsed = {}, bmArts = {};   // bookmark id → the post that used it · bookmark id → its studio/artwork art.json files (to mark it not used again)
 const bmSource = u => u ? srcOf(u) || 'web' : 'shot';
@@ -2782,10 +2825,16 @@ async function loadBookmarks(more) {
       const artP = tree.tree.filter(t => t.type === 'blob' && /^studio\/artwork\/[^/]+\/art\.json$/.test(t.path) && !t.path.startsWith('studio/artwork/queue/')).map(t => t.path);
       const arts = (await Promise.all(artP.map(async p => { const j = await jsonAt(p); return j && { ...j, _p: p } }))).filter(Boolean);
       bmArts = {}; arts.forEach(a => { if (a.bookmark) (bmArts[a.bookmark] = bmArts[a.bookmark] || []).push(a) });
-      bmUsed = {}; arts.forEach(a => { if (a.bookmark && (a.status === 'used' || a.status === 'picked')) bmUsed[a.bookmark] = (a.status === 'picked' ? 'in progress · ' : '') + (a.used_by || 'a post') });   // picked = a run is building with it; released = unused again
+      bmUsed = {};
+      for (const a of arts) {
+        if (!a.bookmark || !['picked','used'].includes(a.status)) continue;
+        const prev = bmUsed[a.bookmark];
+        if (!prev || (prev.status !== a.status ? a.status === 'used' : (a.used_at || '') > (prev.used_at || '')))
+          bmUsed[a.bookmark] = a;
+      }
     }
     const have = new Set(bms.map(b => b.id));
-    const want = bmPaths.slice(0, bmShown).filter(p => !have.has(p.split('/')[1]));
+    const want = bmPaths.filter((p,i) => i < bmShown || bmUsed[p.split('/')[1]]).filter(p => !have.has(p.split('/')[1]));
     const got = (await Promise.all(want.map(jsonAt))).filter(Boolean);
     const keep = new Set(bmPaths.map(p => p.split('/')[1]));
     bms = [...bms, ...got].filter((b, i, a) => a.findIndex(x => x.id === b.id) === i && keep.has(b.id)).sort((a, b) => (b.id || '').localeCompare(a.id || ''));
@@ -2796,8 +2845,9 @@ async function loadBookmarks(more) {
 }
 function drawBookmarks() {
   const isPic = b => (b.images || []).length > 0, isUsed = b => !!bmUsed[b.id];
-  const FILT = { unused: b => !isUsed(b), used: isUsed };
-  $('bmFilter').innerHTML = BM_SRC.map(([k, n]) => `<button class="${bmSrc === k ? 'on' : ''}" data-f="${k}">${n} · ${bms.filter(FILT[k]).length}</button>`).join('');
+  const FILT = { unused: b => !isUsed(b), used: b => bmUsed[b.id]?.status === 'used', picked: b => bmUsed[b.id]?.status === 'picked' };
+  const count = k => bmPaths.filter(p => FILT[k]({id:p.split('/')[1]})).length;
+  $('bmFilter').innerHTML = BM_SRC.map(([k, n]) => `<button class="${bmSrc === k ? 'on' : ''}" data-f="${k}">${n} · ${count(k)}</button>`).join('');
   $('bmFilter').querySelectorAll('button').forEach(b => b.onclick = () => { bmSrc = b.dataset.f; drawBookmarks() });
   const shown = bms.filter(b => (FILT[bmSrc] || FILT.unused)(b));
   const NAME = { ig: 'Instagram', yt: 'YouTube', x: 'X', web: 'Link', shot: 'Picture' };
@@ -2808,9 +2858,9 @@ function drawBookmarks() {
     const noteHtml = bmSel ? (b.note ? `<div class="nt">${esc(b.note)}</div>` : '')
       : bmEdit === b.id ? `<textarea data-note="${esc(b.id)}" enterkeyhint="done" placeholder="How you'd use it — Claude listens, then decides">${esc(b.note || '')}</textarea><div class="ne"><button data-ncancel>Cancel</button><button data-nsave="${esc(b.id)}">Save</button></div>`
       : b.note ? `<div class="nt idea" data-nedit="${esc(b.id)}" title="Edit your idea">${esc(b.note)} ✎</div>` : `<div class="nt add" data-nedit="${esc(b.id)}">＋ Your idea for it</div>`;
-    return `<div class="bm${on ? ' on' : ''}"><div class="bp" data-open="${esc(b.id)}">${bmSel ? `<span class="ck">${on ? '✓' : ''}</span>` : ''}<span class="big">${esc(NAME[b.source] || 'Link')}</span>${isUsed(b) ? `<span class="used">USED · ${esc(String(bmUsed[b.id]).slice(0, 22))}</span>` : ''}${(b.images || []).length > 1 ? `<span class="cnt">${b.images.length}</span>` : ''}</div>
-      <div class="bb">${noteHtml}<div class="dt">${esc(day)}${host ? ' · ' + esc(host) : ''}</div>
-      <div class="ba">${isUsed(b) && !String(bmUsed[b.id]).startsWith('in progress') ? `<button class="again" data-again="${esc(b.id)}">Use again</button>` : b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">Open ↗</a>` : '<span></span>'}${bmSel ? '' : `<button data-del="${esc(b.id)}">Delete</button>`}</div></div></div>`;
+    return `<div class="bm${on ? ' on' : ''}"><div class="bp" data-open="${esc(b.id)}">${bmSel ? `<span class="ck">${on ? '✓' : ''}</span>` : ''}<span class="big">${esc(NAME[b.source] || 'Link')}</span>${isUsed(b) ? `<span class="used">${FILT.used(b) ? 'Used' : 'In progress'}</span>` : ''}${(b.images || []).length > 1 ? `<span class="cnt">${b.images.length}</span>` : ''}</div>
+      <div class="bb">${isUsed(b) ? `<div class="dt">${esc(bmUsed[b.id].used_by || 'Reserved')}</div>` : ''}${noteHtml}<div class="dt">${esc(day)}${host ? ' · ' + esc(host) : ''}</div>
+      <div class="ba">${FILT.used(b) && !bmArts[b.id].some(a => a.status === 'picked') ? `<button class="again" data-again="${esc(b.id)}">Use again</button>` : b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">Open ↗</a>` : '<span></span>'}${bmSel ? '' : `<button data-del="${esc(b.id)}">Delete</button>`}</div></div></div>`;
   }).join('') || `<div class="empty" style="grid-column:1/-1">${bms.length ? 'Nothing matches.' : 'Nothing saved yet — save one above.'}</div>`;
   for (const b of shown) {
     const el = $('bmGrid').querySelector(`[data-open="${CSS.escape(b.id)}"]`); if (!el) continue;
@@ -2835,7 +2885,7 @@ function drawBookmarks() {
   }
   $('bmGrid').querySelectorAll('[data-del]').forEach(btn => btn.onclick = () => deleteBm(btn, btn.dataset.del));
   $('bmGrid').querySelectorAll('[data-again]').forEach(btn => btn.onclick = () => useAgain(btn, btn.dataset.again));
-  $('bmMore').classList.toggle('hide', bmPaths.length <= bmShown);
+  $('bmMore').classList.toggle('hide', bmSrc !== 'unused' || bmPaths.length <= bmShown);
 }
 async function openLightbox(b) {
   $('lbStrip').innerHTML = b.images.map((_, i) => `<img data-i="${i}" alt="">`).join(''); $('lightbox').classList.remove('hide');
@@ -2854,13 +2904,14 @@ async function useAgain(btn, id) {
       for (const a of bmArts[id] || []) {
         if (a.status !== 'used') continue;
         const j = JSON.parse(utf8b64((await api(`/repos/${repo}/contents/${a._p}?ref=${head}`)).content));
+        if (j.status !== 'used' || j.used_by !== a.used_by) throw new Error('Artwork changed. Reload first.');
         j.status = 'released'; j.released_by = 'editor'; j.released_at = new Date().toISOString();
         out.push({ path: a._p, b64: b64utf8(JSON.stringify(j, null, 2) + '\n') });
       }
       return out;
     });
     delete bmUsed[id]; (bmArts[id] || []).forEach(a => { if (a.status === 'used') a.status = 'released' }); drawBookmarks();
-    msg('bmListMsg', 'ok', 'Moved to Not used — the next posts can pick it again.');
+    msg('bmListMsg', 'ok', 'Available again.'); loadPlan();
   } catch (e) { btn.disabled = false; btn.textContent = 'Use again'; msg('bmListMsg', 'err', esc(e.message)) }
 }
 async function deleteBm(btn, id) {
