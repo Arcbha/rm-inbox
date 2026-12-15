@@ -30,6 +30,7 @@ files = {
 }
 
 
+uploads = []
 def mock(route):
     request = route.request
     url = urlparse(request.url)
@@ -39,6 +40,21 @@ def mock(route):
             return route.fulfill(path=path)
     if url.hostname != "api.github.com":
         return route.abort()
+    if url.path.endswith("/git/blobs"):
+        uploads.append(json.loads(base64.b64decode(request.post_data_json["content"])))
+        return route.fulfill(json={"sha": "uploaded"})
+    if url.path.endswith("/git/ref/heads/main"):
+        return route.fulfill(json={"object": {"sha": "head"}})
+    if url.path.endswith("/git/commits/head"):
+        return route.fulfill(json={"tree":{"sha":"tree"}})
+    if url.path.endswith("/git/trees"):
+        path = request.post_data_json["tree"][0]["path"]
+        assert path.startswith("studio/schedule/flow-topics/") and path.endswith(".json")
+        return route.fulfill(json={"sha":"tree2"})
+    if url.path.endswith(("/git/commits","/git/refs/heads/main")):
+        return route.fulfill(json={"sha":"commit"})
+    if url.path.endswith("/git/trees/main"):
+        return route.fulfill(json={"tree":[dict(type="blob",path=k,sha="mock") for k in files]})
     if url.path == "/user":
         return route.fulfill(json={"login": "tester"})
     if "/git/ref/heads/usage-" in url.path:
@@ -76,6 +92,13 @@ with sync_playwright() as pw:
     for width in (320, 768, 1280, 390):
         page.set_viewport_size({"width": width, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#flowTopic").fill("GST split")
+    page.locator("#topicAdd").click()
+    page.locator("#topicList .queueRow").wait_for()
+    assert len(uploads)==1 and uploads[0]["status"]=="queued" and uploads[0]["topic"]=="GST split"
+    page.locator("#flowTopic").fill("gst split")
+    page.locator("#topicAdd").click()
+    assert len(uploads)==1
     page.locator("#bellN").wait_for()
     assert page.locator("#bellN").text_content() == "1"
     page.evaluate("loadNow(['studio/schedule/now/older.json','news/morning/2026-12-14/brief-1234.json'])")
@@ -117,6 +140,18 @@ with sync_playwright() as pw:
       return !activity(req,[],{...live,updated:'2026-12-14T12:11:00Z'}).rows.length &&
         activity(req,[],{...live,updated:new Date().toISOString()}).rows[0].st==='running';
     }""")
+    for i in range(65):
+        bid=f"bookmark-{i:03}"
+        files[f"bookmarks/{bid}/bookmark.json"]=dict(id=bid,added=OLD,images=[],source="web",note=bid)
+    files["studio/artwork/example/art.json"]=dict(bookmark="bookmark-000",status="used",used_by="example-post")
+    files["studio/artwork/reserved/art.json"]=dict(bookmark="bookmark-001",status="picked",used_by="future-post")
+    page.locator('[data-tab="saved"]').click()
+    page.locator('#bmFilter [data-f="used"]').click()
+    assert "example-post" in page.locator("#bmGrid").inner_text()
+    assert "Unused · 63" in page.locator("#bmFilter").inner_text()
+    page.locator('#bmFilter [data-f="picked"]').click()
+    assert "future-post" in page.locator("#bmGrid").inner_text()
+    assert not page.locator("[data-again]").count()
     assert not errors, errors
     browser.close()
     print("PASS: activity, archives, drafts, usage, refresh, filters and responsive widths")
