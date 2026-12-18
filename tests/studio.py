@@ -16,7 +16,7 @@ stage = dict(stage="copy-v2", input=50, cache_read=900, output=50, token_limit=1
              turns=1, status="failed")
 run = dict(at=TODAY, slug=slug, title="Example", kind="carousel", phase="first-build",
            status="failed", measurements=[
-               dict(model="deepseek", tokens=1000, per_stage=[stage], detail=dict(cache_read=900)),
+               dict(model="deepseek", spend=0.21, currency="USD", tokens=1000, per_stage=[stage], detail=dict(cache_read=900)),
                dict(model="sonnet", tokens=500), dict(model="seedream", tokens=50000)])
 files = {
     "studio/schedule/now/older.json": dict(status="done", added=OLD, result="news/morning/2026-12-14/brief-1234.json"),
@@ -125,6 +125,14 @@ with sync_playwright() as pw:
     page.locator("#openAnalytics").click()
     page.locator(".usageStrip").wait_for()
     assert page.locator(".usageStrip strong").all_text_contents() == ["1.5K","1.5K","90%"]
+    assert "DeepSeek $0.21" in page.locator(".spendAlert").inner_text()
+    assert page.evaluate("""() => {
+      const run = spend => ({slug:'a', measurements:[{model:'deepseek',currency:'USD',spend},
+                                                     {model:'seedream',currency:'USD',spend:1}]});
+      const over = deepSeekAlerts([run(.12),run(.09),run(null)]);
+      return !deepSeekAlerts([run(.12),run(.08)]).size && over.get('a').micros === 210000
+        && over.get('a').partial && !deepSeekAlerts([run(null)]).size;
+    }""")
     page.locator(".analytics-post > summary").click()
     page.locator(".analytics-post .analytics-help > summary").first.click()
     page.locator("#analyticsRefresh").click()

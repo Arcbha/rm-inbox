@@ -1022,6 +1022,27 @@ function stageDetails(rows) {
       <div>${complete ? tokenLabel(tokens)+' tokens' : 'Partial reading'}<small>${s.token_limit>0 ? tokenLabel(s.token_limit)+' limit' : ''}</small></div></div>`;
   }).join('')}</details>`;
 }
+// Count retries even across the selected date boundary. Balance readings may arrive late.
+function deepSeekAlerts(runs) {
+  const totals = new Map();
+  for (const run of runs) {
+    if (!run.slug || run.kind === 'menu' || run.slug.startsWith('menu-')) continue;
+    for (const m of run.measurements || []) {
+      if (m.model !== 'deepseek') continue;
+      const entry = totals.get(run.slug) || {micros: 0, partial: false};
+      if (m.currency === 'USD' && Number.isFinite(m.spend) && m.spend >= 0) {
+        entry.micros += Math.round(m.spend * 1e6);
+      } else entry.partial = true;
+      totals.set(run.slug, entry);
+    }
+  }
+  return new Map([...totals].filter(([,t]) => t.micros > 200000));
+}
+function deepSeekBadge(total) {
+  if (!total) return '';
+  const usd = (total.micros / 1e6).toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
+  return `<small class="spendAlert">DeepSeek ${total.partial?'at least ':''}$${usd} · over $0.20</small>`;
+}
 function renderAnalytics() {
   const range = $('analyticsPeriod').value;
   const period = analyticsPeriod(range === 'today' ? 0 : Number(range));
@@ -1037,8 +1058,11 @@ function renderAnalytics() {
   const rows = posts.flatMap(post => post.measurements);
   const expanded = new Set([...$('analyticsPosts').querySelectorAll('.analytics-post[open]')].map(e=>e.dataset.slug));
   const folded = new Set([...$('analyticsPosts').querySelectorAll('details.analytics-help[open]')].map(el=>JSON.stringify([el.closest('.analytics-post').dataset.slug, el.querySelector('summary').textContent.split(' (')[0]])));
+  const alerts = deepSeekAlerts(analyticsRuns);
+  const flagged = posts.filter(post => alerts.has(post.slug)).length;
   const summary = $('analyticsSummary');
   summary.innerHTML = posts.length ? `${usageOverview(posts,rows)}
+    ${flagged ? `<p class="hint"><b>${flagged} over the $0.20 DeepSeek target.</b> Includes retries across loaded dates. Readings can lag. Production continues.</p>` : ''}
     <details class="analytics-help" id="providerTotals"${$('providerTotals')?.open?' open':''}><summary>Usage by provider</summary>
     <dl class="analytics-metrics">${analyticsKeys(rows).map(key => {
       const metric = analyticsMetric(rows, key, runs);
@@ -1059,7 +1083,7 @@ function renderAnalytics() {
   $('analyticsPosts').innerHTML = posts.length ? '<h3 class="usageHeading">Usage by post</h3>' + posts.map(post => {
     const usage = textUsage(post.measurements);
     return `<details class="card analytics-post" data-slug="${esc(post.slug)}"${expanded.has(post.slug)?' open':''}>
-      <summary><span><b>${esc(post.title || post.slug)}</b><small>${esc(dmy(post.at))} · ${post.count} ${post.count===1?'attempt':'attempts'}${post.status && post.status !== 'done' ? ' · '+esc(post.status) : ''}</small></span>
+      <summary><span><b>${esc(post.title || post.slug)}</b>${deepSeekBadge(alerts.get(post.slug))}<small>${esc(dmy(post.at))} · ${post.count} ${post.count===1?'attempt':'attempts'}${post.status && post.status !== 'done' ? ' · '+esc(post.status) : ''}</small></span>
       <strong>${tokenLabel(usage.total)}<small>${usage.partial?'partial':'tokens'}</small></strong></summary>
       ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key, post.count))).join('')}</dl>` : '<p class="hint">No readings.</p>'}
       ${stageDetails(post.measurements)}${analyticsAttempts(post)}</details>`;
