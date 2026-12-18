@@ -784,6 +784,8 @@ async function loadExternalUsage() {
         return codexUsageBar(name, window);
       }).join('');
     }
+    // usage.json reason "login" = the stored Codex login is dead (Finance_Repo engine/provider_usage.py, 2026-12-18)
+    if (provider === 'Codex' && usage?.reason === 'login') bars = '<div class="hint"><b>Codex login expired.</b> Run <code>codex login</code> on a computer and paste <code>~/.codex/auth.json</code> into the CODEX_AUTH_JSON secret of Finance_Repo. Sol builds wait until then.</div>';
     const reported = provider === 'Codex' && (stale || usage?.windows?.some(window => Date.parse(window.resets_at) <= Date.now()));
     const time = checked ? `<div class="hint">${reported ? checked.replace('checked', 'last reported') : checked + stale}</div>` : '';
     return `<div class="ua"><div class="h"><span>${provider}</span><span class="plinks">${providerLinks(provider)}</span></div>${bars || `<div class="hint">${unavailable}</div>`}${time}</div>`;
