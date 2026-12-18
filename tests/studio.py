@@ -61,6 +61,8 @@ def mock(route):
         return route.fulfill(json={"object": {"sha": url.path.split("/")[-1]}})
     if url.path.endswith("/contents/usage.json") and url.query.startswith("ref=usage-"):
         payload = {"updated": TODAY, "balance": {"currency": "USD", "total": "0.00" if url.query.endswith("byteplus") else "9.21"}}
+        if url.query.endswith("codex"):
+            payload = {"updated": TODAY, "unavailable": True, "reason": "login"}
         return route.fulfill(json={"content": base64.b64encode(json.dumps(payload).encode()).decode()})
     key = url.path.split("/contents/")[-1]
     if key in ("studio/schedule/build", "studio/jobs"):
@@ -88,6 +90,7 @@ with sync_playwright() as pw:
     assert page.locator("#walletSummary strong").all_inner_texts() == ["$0.00", "$9.21"]
     assert page.locator("#walletSummary a").first.get_attribute("href") == "https://console.byteplus.com/finance/overview"
     assert page.evaluate("walletView({reason:'setup'})") == "Setup needed"
+    page.locator("#externalUsage").get_by_text("Codex login expired").wait_for(state="attached")
     assert page.evaluate("walletView({balance:{currency:'USD',total:null}})") == "Unavailable"
     for width in (320, 768, 1280, 390):
         page.set_viewport_size({"width": width, "height": 844})
