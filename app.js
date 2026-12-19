@@ -2073,13 +2073,17 @@ document.addEventListener('click', async e => {
 function drawCarousels() {
   $('carWrap').classList.toggle('hide', !cars.length);
   $('carCount').textContent = cars.length || '';
+  // publication state (Phase 7 P1, 2026-12-19): built → needs repair | ready to publish → published (engine/jobs.py done/published).
+  // A post closed with failing checks never reads as finished: it says Needs repair and lists what is left.
+  const pubState = c => c.state === 'needs-repair' ? `<span class="tag" title="${esc((c.issues || []).join('\n'))}"><b class="bad">Needs repair${(c.issues || []).length ? ' · ' + c.issues.length : ''}</b></span>`
+    : c.state === 'ready' ? '<span class="tag"><b class="ok">Ready to publish</b></span>' : c.state === 'published' ? '<span class="tag">Published</span>' : '';
   const st = (v, c) => v === 'PASS' ? '<b class="ok">PASS</b>' : v === 'CHOOSE' ? '<b>choose a cover option below</b>' : auditBtn(v, c.kind === 'poster' ? 'poster' : 'carousel', c.slug);
   $('carGrid').innerHTML = cars.map((c, ci) => `<div class="ref car">
       <div class="cw"><div class="strip" data-car="${ci}" tabindex="0" aria-label="Slides of ${esc(c.title || c.slug)}">${c.slides.map((s, i) => `<div class="sl" data-ci="${ci}" data-si="${i}">${s.type === 'video' ? '<span class="vtag">VIDEO</span><button class="play" type="button" aria-label="Play">▶</button>' : ''}</div>`).join('')}</div>
         ${c.slides.length > 1 ? `<span class="scnt" data-cnt="${ci}">1 / ${c.slides.length}</span><button class="snav prev" type="button" data-snav="${ci}:-1" aria-label="Previous slide" disabled>‹</button><button class="snav next" type="button" data-snav="${ci}:1" aria-label="Next slide">›</button>` : ''}</div>
       <div class="dots" data-dots="${ci}">${c.slides.map((_, i) => `<button type="button" class="${i ? '' : 'on'}" data-sgo="${ci}:${i}" aria-label="Slide ${i + 1}"></button>`).join('')}</div>
       <div class="body"><div class="note" style="font-size:15px">${esc(c.title || c.slug)}</div>
-        <div class="tagrow" style="margin-top:2px"><span class="tag">${c.slides.length} slides</span></div>
+        <div class="tagrow" style="margin-top:2px"><span class="tag">${c.slides.length} slides</span>${pubState(c)}</div>
         <div class="meta"><span>${esc(c.slug)} · audit ${st(c.audit, c)}</span></div>${auditBox(c.kind === 'poster' ? 'poster' : 'carousel', c.slug)}
         <div class="meta"><span>${c.created ? `Created ${esc(whenIST(c.created))}` : ''}${c.rendered && c.rendered !== c.created ? `${c.created ? ' · ' : ''}updated ${esc(whenIST(c.rendered))}` : ''}${c.postDate ? ` · posts ${esc(fmtDate(c.postDate))}` : ''}</span></div><div class="meta" style="margin-top:4px">${costTag(c) || '<span class="cost">Claude use: not recorded</span>'}</div>
         <div class="acts"><button class="btn ghost small danger" data-pdel="${esc(c.slug)}" style="flex:none">Delete</button><button class="btn primary small" data-share="${ci}">${c.slides.length > 3 ? 'Save for Instagram' : ready[cars[ci].slug + cars[ci].rendered] ? `Open share sheet · ${cars[ci].slides.length} ready` : 'Post to Instagram'}</button>${c.caption ? `<button class="btn ghost small" data-cap="${ci}">Copy caption</button>` : ''}</div>
