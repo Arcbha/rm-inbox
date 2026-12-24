@@ -27,6 +27,7 @@ files = {
     "studio/carousel-usage.json": {"runs": {"one": run}},
     "studio/model-usage/2026-12.json": {"runs": {"one": run}},
     "studio/post-tokens.json": json.loads((ROOT / "tests/post-tokens.json").read_text()),
+    "studio/dev-usage.json": json.loads((ROOT / "tests/dev-usage.json").read_text()),
     "live.json": {"updated": OLD, "runs": []},
 }
 
@@ -141,6 +142,7 @@ with sync_playwright() as pw:
     assert "Limit reached" in page.locator(".analytics-post .stageLine").inner_text()
     goal = page.locator("#tokenGoal")
     assert "0 of 5" in goal.inner_text() and "610.75K" in goal.inner_text()
+    assert "1.23B" in goal.inner_text() and "14 project sessions" in goal.inner_text() and "97%" in goal.inner_text()
     goal.locator('[data-post="midday-2026-12-21-v2"] > summary').click()
     assert "352.29K" in goal.inner_text() and "rechecks 3" in goal.inner_text()
     page.locator("#analyticsRefresh").click()
