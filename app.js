@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-15c';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-24a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -1105,6 +1105,29 @@ async function liveAnalyticsRuns() {
         reference_actions: run.reference_actions, status: 'running', measurements: run.measurements }));
   } catch { return [] }
 }
+// Model tokens per carousel, every attempt counted, against the plan's targets (Archit 2026-12-24). Finance_Repo's
+// engine/token_ledger.py writes studio/post-tokens.json after every build; this page only shows it.
+function renderTokenGoal(book) {
+  const box = $('tokenGoal');
+  const posts = (book?.posts || []).filter(p => p.path === 'controller').slice(0, 8);
+  box.classList.toggle('hide', !posts.length);
+  if (!posts.length) return;
+  const goal = book.target, open = new Set([...box.querySelectorAll('details[open]')].map(e => e.dataset.post));
+  const ended = { publishable: 'finished', 'needs-repair': 'needs repair' };
+  const line = (name, n, limit) => `<div class="stageLine"><div>${esc(name)}</div><div${limit && n > limit ? ' class="over"' : ''}>${tokenLabel(n)}${limit ? `<small>target ${tokenLabel(limit)}</small>` : ''}</div></div>`;
+  box.innerHTML = `<h3>Tokens per finished post</h3>
+    <p class="hint">Target ${tokenLabel(goal.total)}, failed attempts and repairs included. Finished in a row within it: <b>${book.streak} of 5</b>.</p>` + posts.map(p => {
+    const all = p.lifetime, one = p.since_fresh;
+    const models = ['deepseek', 'sol', 'opus', 'sonnet'].map(m => line({ deepseek: 'DeepSeek', sol: 'Sol', opus: 'Opus', sonnet: 'Sonnet' }[m], all.models[m]?.tokens || 0, goal[m])).join('');
+    const stages = Object.entries(all.stages).map(([s, by]) => [s, Object.values(by).reduce((a, b) => a + b, 0)]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const tries = p.attempts.map((a, i) => `<div class="stageLine"><div>${i + 1}. ${esc(a.status || '')}${a.stopped ? ' at ' + esc(a.stopped) : ''}<small>${esc(ist(a.at))} · ${esc(a.start || '')}${a.engine ? ' · engine ' + esc(a.engine) : ''}</small></div><div>${tokenLabel(a.tokens || 0)}${a.unknown ? '<small>partly read</small>' : ''}</div></div>`).join('');
+    return `<details data-post="${esc(p.slug)}"${open.has(p.slug) ? ' open' : ''}><summary><span><b>${esc(p.slug)}</b><small>${ended[p.outcome] || 'not finished'}${p.test ? ' · test' : ''} · ${all.attempts} ${all.attempts === 1 ? 'attempt' : 'attempts'}</small></span>
+      <strong${all.tokens > goal.total ? ' class="over"' : ''}>${tokenLabel(all.tokens)}</strong></summary>${models}
+      ${one.attempts < all.attempts ? `<p class="hint">${tokenLabel(one.tokens)} since its last fresh start (${one.attempts} ${one.attempts === 1 ? 'attempt' : 'attempts'}).</p>` : ''}
+      <p class="hint">Most used by: ${stages.map(([s, n]) => `${esc(s)} ${tokenLabel(n)}`).join(' · ')}. Whole reviews ${all.reviews[0]}, rechecks ${all.reviews[1]}. Model shell commands ${all.commands}${all.commands_unread ? '+' : ''}. Spend $${Number(all.usd).toFixed(2)}.</p>
+      <details data-post="${esc(p.slug)}:tries"${open.has(p.slug + ':tries') ? ' open' : ''}><summary>Attempts</summary>${tries}</details></details>`;
+  }).join('') + '<p class="hint">Pictures and clips are in the dollars. Building the studio itself is not metered here.</p>';
+}
 async function loadAnalytics(quiet) {
   const serial = ++analyticsLoad;
   const refresh = $('analyticsRefresh');
@@ -1113,15 +1136,17 @@ async function loadAnalytics(quiet) {
   if (quiet !== true) $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
   try {
     const [from, to] = analyticsPeriod(0);
-    const [ledger, monthly, running] = await Promise.all([
+    const [ledger, monthly, running, goal] = await Promise.all([
       usageFile('studio/carousel-usage.json').catch(error => { if (error.status === 404) return {}; throw error; }),
       monthlyAnalytics(from - 7 * analyticsDay, to),
-      liveAnalyticsRuns()
+      liveAnalyticsRuns(),
+      usageFile('studio/post-tokens.json').catch(() => null)
     ]);
     if (serial !== analyticsLoad) return;
     const finished = { ...ledger.runs, ...monthly };
     analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
     renderAnalytics();
+    try { renderTokenGoal(goal) } catch { $('tokenGoal').classList.add('hide') }
     analyticsTimer = setTimeout(() => { if (store.get(K.tab)==='studio' && subOf('studio')==='analytics' && !document.hidden) loadAnalytics(true) }, running.length ? 40000 : 180000);
   } catch (error) {
     if (serial !== analyticsLoad) return;
