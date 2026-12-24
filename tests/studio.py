@@ -26,6 +26,7 @@ files = {
     "studio/jobs/c.json": dict(id="older", status="blocked", updated=OLD, blocked="Review chart"),
     "studio/carousel-usage.json": {"runs": {"one": run}},
     "studio/model-usage/2026-12.json": {"runs": {"one": run}},
+    "studio/post-tokens.json": json.loads((ROOT / "tests/post-tokens.json").read_text()),
     "live.json": {"updated": OLD, "runs": []},
 }
 
@@ -136,8 +137,16 @@ with sync_playwright() as pw:
     page.locator(".analytics-post > summary").click()
     page.locator(".analytics-post .analytics-help > summary").first.click()
     page.locator("#analyticsRefresh").click()
-    page.locator(".stageLine").wait_for()
-    assert "Limit reached" in page.locator(".stageLine").inner_text()
+    page.locator(".analytics-post .stageLine").wait_for()
+    assert "Limit reached" in page.locator(".analytics-post .stageLine").inner_text()
+    goal = page.locator("#tokenGoal")
+    assert "0 of 5" in goal.inner_text() and "610.75K" in goal.inner_text()
+    goal.locator('[data-post="midday-2026-12-21-v2"] > summary').click()
+    assert "352.29K" in goal.inner_text() and "rechecks 3" in goal.inner_text()
+    page.locator("#analyticsRefresh").click()
+    page.locator('#tokenGoal [data-post="midday-2026-12-21-v2"][open]').wait_for()
+    if os.getenv("SHOT"):
+        goal.screenshot(path=os.environ["SHOT"])
     for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
