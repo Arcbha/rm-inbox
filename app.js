@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-24a';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-24b';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -1107,7 +1107,7 @@ async function liveAnalyticsRuns() {
 }
 // Model tokens per carousel, every attempt counted, against the plan's targets (Archit 2026-12-24). Finance_Repo's
 // engine/token_ledger.py writes studio/post-tokens.json after every build; this page only shows it.
-function renderTokenGoal(book) {
+function renderTokenGoal(book, dev) {
   const box = $('tokenGoal');
   const posts = (book?.posts || []).filter(p => p.path === 'controller').slice(0, 8);
   box.classList.toggle('hide', !posts.length);
@@ -1126,7 +1126,8 @@ function renderTokenGoal(book) {
       ${one.attempts < all.attempts ? `<p class="hint">${tokenLabel(one.tokens)} since its last fresh start (${one.attempts} ${one.attempts === 1 ? 'attempt' : 'attempts'}).</p>` : ''}
       <p class="hint">Most used by: ${stages.map(([s, n]) => `${esc(s)} ${tokenLabel(n)}`).join(' · ')}. Whole reviews ${all.reviews[0]}, rechecks ${all.reviews[1]}. Model shell commands ${all.commands}${all.commands_unread ? '+' : ''}. Spend $${Number(all.usd).toFixed(2)}.</p>
       <details data-post="${esc(p.slug)}:tries"${open.has(p.slug + ':tries') ? ' open' : ''}><summary>Attempts</summary>${tries}</details></details>`;
-  }).join('') + '<p class="hint">Pictures and clips are in the dollars. Building the studio itself is not metered here.</p>';
+  }).join('') + `<p class="hint">Measured from each build's receipts${book.at ? ', ' + esc(ist(book.at)) : ''}. Pictures and clips are in the dollars.</p>`
+    + (dev?.total?.tokens ? `<h3>Building the studio</h3><p class="hint">Apart from the posts: <b>${tokenLabel(dev.total.tokens)}</b> tokens in ${dev.total.sessions} project sessions, ${Math.round(100 * dev.total.cache_read / dev.total.tokens)}% of it the same conversation read again. Measured, ${esc(ist(dev.total.at))}. Tokens per change can't be measured.</p>` : '');
 }
 async function loadAnalytics(quiet) {
   const serial = ++analyticsLoad;
@@ -1136,17 +1137,18 @@ async function loadAnalytics(quiet) {
   if (quiet !== true) $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
   try {
     const [from, to] = analyticsPeriod(0);
-    const [ledger, monthly, running, goal] = await Promise.all([
+    const [ledger, monthly, running, goal, dev] = await Promise.all([
       usageFile('studio/carousel-usage.json').catch(error => { if (error.status === 404) return {}; throw error; }),
       monthlyAnalytics(from - 7 * analyticsDay, to),
       liveAnalyticsRuns(),
-      usageFile('studio/post-tokens.json').catch(() => null)
+      usageFile('studio/post-tokens.json').catch(() => null),
+      usageFile('studio/dev-usage.json').catch(() => null)
     ]);
     if (serial !== analyticsLoad) return;
     const finished = { ...ledger.runs, ...monthly };
     analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
     renderAnalytics();
-    try { renderTokenGoal(goal) } catch { $('tokenGoal').classList.add('hide') }
+    try { renderTokenGoal(goal, dev) } catch { $('tokenGoal').classList.add('hide') }
     analyticsTimer = setTimeout(() => { if (store.get(K.tab)==='studio' && subOf('studio')==='analytics' && !document.hidden) loadAnalytics(true) }, running.length ? 40000 : 180000);
   } catch (error) {
     if (serial !== analyticsLoad) return;
