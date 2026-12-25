@@ -29,6 +29,8 @@ files = {
     "studio/post-tokens.json": json.loads((ROOT / "tests/post-tokens.json").read_text()),
     "studio/dev-usage.json": json.loads((ROOT / "tests/dev-usage.json").read_text()),
     "studio/benchmarks/history.json": json.loads((ROOT / "tests/history.json").read_text()),
+    "studio/learning-board.json": json.loads((ROOT / "tests/learning-board.json").read_text()),
+    "learnings/index.json": json.loads((ROOT / "tests/learnings.json").read_text()),
     "live.json": {"updated": OLD, "runs": []},
 }
 
@@ -71,6 +73,8 @@ def mock(route):
     if key in ("studio/schedule/build", "studio/jobs"):
         return route.fulfill(json=[dict(name=k.split("/")[-1], path=k, sha=k)
                                    for k in files if k.startswith(key+"/")])
+    if key == "learnings/index.json":
+        assert "ref=learnings" in url.query and request.method == "GET"      # read from its own branch, never written
     if key in files:
         if "raw" in request.headers["accept"]:
             return route.fulfill(json=files[key])
@@ -143,7 +147,41 @@ with sync_playwright() as pw:
     assert "Limit reached" in page.locator(".analytics-post .stageLine").inner_text()
     goal = page.locator("#tokenGoal")
     assert "0 of 5" in goal.inner_text() and "610.75K" in goal.inner_text()
-    assert "1.23B" in goal.inner_text() and "14 project sessions" in goal.inner_text() and "97%" in goal.inner_text()
+    learn = page.locator("#learnCard")
+    def cells(name):
+        return [" ".join(x.split()) for x in learn.locator("#learnBoard tbody tr").filter(has=page.get_by_text(name, exact=True)).locator("td").all_inner_texts()]
+    # the clock stands at 15 December, 00:02 IST: that day's row is today, the 14th yesterday, 9-15 the week, 2-8 the one before
+    assert cells("Carousels started") == ["2", "3", "5 was 4", "10"], cells("Carousels started")
+    assert cells("Carousels completed") == ["1", "0 1 need repair", "1 1 need repair was 2", "4 1 need repair"], cells("Carousels completed")
+    assert cells("Right first time") == ["50% 1 of 2", "0% 0 of 3", "20% 1 of 5 was 25%", "20% 2 of 10"], cells("Right first time")
+    assert cells("Tokens per completed carousel") == ["100K", "—", "100K was 200K", "250K"], cells("Tokens per completed carousel")
+    assert cells("Same request paid twice") == ["0", "1", "1", "1"]
+    assert cells("Past failures recovered") == ["2", "—", "—", "5"], cells("Past failures recovered")
+    assert cells("Findings submitted") == ["1", "2", "3", "3"] and cells("Adapted") == ["1", "0", "1", "1"]        # the handoff test is left out
+    assert cells("Fixes verified by Account 2") == ["0", "1", "1", "1"]
+    text = learn.inner_text()
+    assert "1 critical issue open" in text and "1 carousel completed of 2 started" in text
+    assert "1.50K" in text or "1.5K" in text                             # our own sessions: 1,500 in all, 500 since the reading before
+    assert "500 of them since the reading before" in text
+    rows = learn.locator("#findList tbody tr")
+    assert rows.count() == 2 and "<img src=x" in rows.first.inner_text() and not learn.locator("#findList img").count()      # the other account's text stays text
+    page.locator("#findStatus").select_option("all")
+    assert rows.count() == 3 and rows.first.locator("a").get_attribute("href").endswith("/pull/645")
+    page.locator("#findQ").fill("facts #701")
+    assert rows.count() == 1 and "Verified" in rows.first.inner_text() and "Account 1" in rows.first.inner_text()
+    page.locator("#analyticsRefresh").click()
+    page.wait_for_function("!document.getElementById('analyticsRefresh').disabled")
+    assert page.locator("#findQ").input_value() == "facts #701" and rows.count() == 1                                      # a refresh keeps the search
+    page.locator("#findQ").fill("")
+    if os.getenv("SHOT_LEARN"):
+        learn.screenshot(path=os.environ["SHOT_LEARN"])
+    gone = files.pop("learnings/index.json")
+    page.evaluate("loadAnalytics(true)")
+    page.get_by_text("The findings could not be read just now.").wait_for()
+    assert not cells("Findings submitted")                               # unreadable is not zero
+    files["learnings/index.json"] = gone
+    page.evaluate("loadAnalytics(true)")
+    page.locator("#findList table").wait_for()
     goal.locator('[data-post="midday-2026-12-21-v2"] > summary').click()
     assert "352.29K" in goal.inner_text() and "rechecks 3" in goal.inner_text()
     page.locator("#analyticsRefresh").click()

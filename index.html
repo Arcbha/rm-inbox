@@ -507,6 +507,22 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 :is(#tokenGoal,#failureBook) details>summary b{overflow-wrap:anywhere}
 :is(#tokenGoal,#failureBook) details>summary small{display:block;font-size:11px;color:var(--sub);font-weight:450;margin-top:3px}
 :is(#tokenGoal,#failureBook) details>summary strong{margin-left:auto}
+#learnCard h3{font-size:15px;margin:18px 0 2px}#learnCard p{font-size:12px;margin:6px 0}
+#learnCard .over{color:var(--loss)}
+.learnTable{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+.learnTable th,.learnTable td{padding:8px 0 8px 6px;border-top:1px solid var(--line);text-align:right;vertical-align:top;font-variant-numeric:tabular-nums}
+.learnTable :is(th,td):first-child{padding-left:0;text-align:left}
+.learnTable thead :is(th,td){border-top:0;font-size:11px;font-weight:450;color:var(--sub);vertical-align:bottom}
+.learnTable tbody th{font-weight:450;overflow-wrap:anywhere}
+.learnTable tbody.grp:not(:first-of-type) tr:first-child :is(th,td){border-top:2px solid var(--line)}
+.learnTable small{display:block;font-size:11px;color:var(--sub);font-weight:450;margin-top:2px}
+.learnTable td b{font-weight:650}
+.learnTable .days{display:flex;gap:2px;align-items:flex-end;justify-content:flex-end;height:14px;margin-top:3px}
+.learnTable .days i{width:4px;background:var(--sub);border-radius:1px 1px 0 0;min-height:1px}
+#findList .learnTable :is(th,td){text-align:left}
+#findList .learnTable .what{overflow-wrap:anywhere;width:52%}
+#findList .learnTable a{color:var(--brand);font-weight:650;display:block;white-space:nowrap}
+#findControls input{width:100%;min-width:0;font-size:14px;padding:8px}
 [data-sub=analytics] .analytics-help{border-top:1px solid var(--line);padding-top:8px}
 [data-sub=analytics] summary{cursor:pointer;padding-block:5px;font-weight:600;color:var(--ink)}
 .usageHeading{font-size:15px;margin:18px 4px 10px}
@@ -904,6 +920,16 @@ h1 .logo,.btn.primary,.tabs,.chatfab{box-shadow:none}
       <div class="reels" id="reelGrid"></div>
       </div>
       <div data-sub="analytics" class="hide">
+        <div class="card hide" id="learnCard">
+          <h2>Learning &amp; Improvement</h2>
+          <div id="learnBoard" aria-live="polite"></div>
+          <h3>Findings</h3>
+          <div class="analytics-controls" id="findControls">
+            <label>Search <input id="findQ" type="search" placeholder="title, area, PR number"></label>
+            <label>Show <select id="findStatus"><option value="open">Open</option><option value="critical">Critical and open</option><option value="all">All</option><option value="closed">Settled</option></select></label>
+          </div>
+          <div id="findList"></div>
+        </div>
         <div class="card">
           <div class="switch"><div><h2>Model usage</h2><p class="hint" id="analyticsDates" style="margin:0"></p></div>
             <button class="btn ghost small" id="analyticsRefresh" type="button">Refresh</button></div>

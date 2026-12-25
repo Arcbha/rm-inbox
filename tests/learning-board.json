@@ -1,0 +1,67 @@
+{
+ "version": 1,
+ "at": "2026-12-15T00:01:00+05:30",
+ "since": "2026-12-04",
+ "target": {
+  "tokens": 110000,
+  "usd": 0.2
+ },
+ "days": {
+  "2026-12-04": {
+   "attempted": 4,
+   "settled": 4,
+   "first_try": 1,
+   "completed": 2,
+   "done_tokens": 400000,
+   "done_usd": 0.4,
+   "tokens": 500000,
+   "usd": 0.6,
+   "builds": 5
+  },
+  "2026-12-01": {
+   "attempted": 1,
+   "settled": 1,
+   "completed": 1,
+   "done_tokens": 500000,
+   "tokens": 500000,
+   "builds": 1
+  },
+  "2026-12-14": {
+   "attempted": 3,
+   "settled": 3,
+   "needs_repair": 1,
+   "tokens": 300000,
+   "usd": 0.3,
+   "builds": 4,
+   "reviews": 2,
+   "rechecks": 3,
+   "paid_twice": 1,
+   "rebought": 2,
+   "rebought_usd": 0.05,
+   "reels_attempted": 1,
+   "reels_completed": 1
+  },
+  "2026-12-15": {
+   "attempted": 2,
+   "settled": 2,
+   "first_try": 1,
+   "completed": 1,
+   "done_tokens": 100000,
+   "done_usd": 0.2,
+   "tokens": 120000,
+   "usd": 0.21,
+   "builds": 3,
+   "reviews": 1,
+   "asked_again": 2
+  }
+ },
+ "recovery": {
+  "2026-12-14": {
+   "cleared": 2,
+   "earlier": 1,
+   "failed": 9,
+   "finished": 0,
+   "posts": 4
+  }
+ }
+}
