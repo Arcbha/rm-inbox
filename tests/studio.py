@@ -156,7 +156,9 @@ with sync_playwright() as pw:
     assert cells("Right first time") == ["50% 1 of 2", "0% 0 of 3", "20% 1 of 5 was 25%", "20% 2 of 10"], cells("Right first time")
     assert cells("Tokens per completed carousel") == ["100K", "—", "100K was 200K", "250K"], cells("Tokens per completed carousel")
     assert cells("Same request paid twice") == ["0", "1", "1", "1"]
-    assert cells("Past failures recovered") == ["2", "—", "—", "5"], cells("Past failures recovered")
+    assert cells("Past failures recovered") == ["1", "—", "—", "3 of 2"], cells("Past failures recovered")        # cleared only, never with "earlier"
+    assert cells("Refused earlier, not recovered") == ["1", "—", "—", "2 of 2"], cells("Refused earlier, not recovered")
+    assert cells("Whole failed posts now finishing") == ["1", "—", "—", "1 of 2"], cells("Whole failed posts now finishing")
     assert cells("Findings submitted") == ["1", "2", "3", "3"] and cells("Adapted") == ["1", "0", "1", "1"]        # the handoff test is left out
     assert cells("Fixes verified by Account 2") == ["0", "1", "1", "1"]
     text = learn.inner_text()
