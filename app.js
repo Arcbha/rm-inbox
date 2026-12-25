@@ -1178,10 +1178,11 @@ function learnSum(board, [from, to]) {
 // how many findings reached this status in the window; one that reaches it twice in the window counts once
 const reached = (list, status, [from, to]) => list.filter(f => (f.events || []).some(e => e.status === status && Date.parse(e.at) >= from && Date.parse(e.at) < to)).length;
 // recovered builds are a level, not a sum: a window's figure is the level at its end less the level before it, and unknown without both
-function recoveredIn(board, history, [from, to]) {
-  const level = o => (o?.cleared || 0) + (o?.earlier || 0);
+// `key`: cleared = the original stop is really passed (the only one called recovered, Archit 2026-12-25) · earlier = refused before reaching it · finished = whole posts
+function recoveredIn(board, history, [from, to], key) {
+  const level = o => o?.[key] || 0;
   const marks = Object.entries(board?.recovery || {}).map(([d, r]) => [d, level(r)]);
-  if (history?.original && history.at) marks.push([indianDay(Date.parse(history.at)), level(history.original)]);
+  if (history?.original && history.at) marks.push([indianDay(Date.parse(history.at)), level({ ...history.original, finished: history.completed_posts?.length })]);
   if (!marks.length) return null;
   const at = limit => marks.filter(([d]) => Date.parse(d + 'T00:00:00+05:30') < limit).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).at(-1)?.[1];
   if (from === -Infinity) return at(Infinity);
@@ -1216,9 +1217,10 @@ function learnTable(win) {
     const n = r.of(sums[k]), was = r.of(sums.before);
     return cell(n, r.show, small(r.note?.(sums[k])) + small(r.under?.(sums[k])) + (k === 'week' ? small(was == null || win.before[0] < (r.since || 0) ? '' : 'was ' + r.show(was)) + learnDays(r, win.week[1]) : ''));
   }).join('')}</tr>`)) : [];
-  const got = (name, of, since = 0) => `<tr><th scope="row">${esc(name)}</th>${cols.map(k => cell(of(win[k]), n => String(n), k === 'week' && win.before[0] >= since && of(win.before) != null ? small('was ' + of(win.before)) : '')).join('')}</tr>`;
+  const got = (name, of, since = 0, whole = '') => `<tr><th scope="row">${esc(name)}</th>${cols.map(k => cell(of(win[k]), n => String(n), k === 'week' && win.before[0] >= since && of(win.before) != null ? small('was ' + of(win.before)) : k === 'life' ? small(whole) : '')).join('')}</tr>`;
   const o = learnData.history?.original;
-  if (o) groups.push([got('Past failures recovered', w => recoveredIn(learnData.board, learnData.history, w))]);
+  if (o) groups.push([['Past failures recovered', 'cleared', `of ${learnData.history.builds_failed}`], ['Whole failed posts now finishing', 'finished', `of ${learnData.history.posts}`], ['Refused earlier, not recovered', 'earlier', `of ${learnData.history.builds_failed}`]]
+    .map(([name, key, of]) => got(name, w => recoveredIn(learnData.board, learnData.history, w, key), 0, of)));
   if (learnData.index) {
     const list = findingsOf(learnData.index);
     const first = Math.min(...list.flatMap(f => (f.events || []).map(e => Date.parse(e.at))));
@@ -1276,7 +1278,7 @@ function renderLearning() {
       <li>Before 22 December an agent steered each build, which made token totals far larger, and reviews and refused answers were not recorded.${b ? ` ${learnSum(b, win.life).unread || 0} builds have a meter that nobody read, so their totals are a minimum.` : ''}</li>
       <li>Picture or clip bought again: for the same place in the post. Its brief may have changed, so not every one was a waste.</li>
       <li>Asked again: a second answer from the same stage in one build. A provider's own retries are not in it.</li>
-      ${h?.original ? `<li>Past failures recovered: ${h.original.cleared} original stops cleared and ${h.original.earlier} now stopped earlier at no cost, of ${h.builds_failed} failed builds replayed. A dash means no replay reading before that period.</li>` : ''}
+      ${h?.original ? `<li>Past failures recovered: ${h.original.cleared} of ${h.builds_failed} failed builds truly get past the point where they first stopped, in a free replay. ${h.original.earlier} more are refused at an earlier step, so nobody knows yet whether the original problem is gone: they are not recovered. Whole posts finishing offline are a third figure. None of the three are added together. A dash means no replay reading before that period.</li>` : ''}
       <li>Findings count once per status in each period. Critical means priority P0 and not closed, rejected or withdrawn.</li></ul>
       <p class="hint">${b?.at ? `Last build in these figures: ${esc(ist(b.at))}. ` : ''}Counted by code from saved records.</p></details>`;
   renderFindings();
