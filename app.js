@@ -1108,7 +1108,7 @@ async function liveAnalyticsRuns() {
 // Model tokens per carousel, every attempt counted, against the plan's targets (Archit 2026-12-24). Finance_Repo's
 // engine/token_ledger.py writes studio/post-tokens.json after every build; this page only shows it.
 const KIND_TRY = { fresh: 'fresh start', rework: 'rework on saved work', continuation: 'same request went on' };   // token_ledger once_per_request (E-247)
-function renderTokenGoal(book, dev) {
+function renderTokenGoal(book) {
   const box = $('tokenGoal');
   const posts = (book?.posts || []).filter(p => p.path === 'controller').slice(0, 8);
   box.classList.toggle('hide', !posts.length);
@@ -1129,8 +1129,7 @@ function renderTokenGoal(book, dev) {
       ${one.attempts < all.attempts ? `<p class="hint">${tokenLabel(one.tokens)} since its last fresh start (${one.attempts} ${one.attempts === 1 ? 'attempt' : 'attempts'}).</p>` : ''}
       <p class="hint">Most used by: ${stages.map(([s, n]) => `${esc(s)} ${tokenLabel(n)}`).join(' · ')}. Whole reviews ${all.reviews[0]}, rechecks ${all.reviews[1]}. Model shell commands ${all.commands}${all.commands_unread ? '+' : ''}. Spend $${Number(all.usd).toFixed(2)}.</p>
       <details data-post="${esc(p.slug)}:tries"${open.has(p.slug + ':tries') ? ' open' : ''}><summary>Attempts</summary>${tries}</details></details>`;
-  }).join('') + `<p class="hint">Measured from each build's receipts${book.at ? ', ' + esc(ist(book.at)) : ''}. Pictures and clips are in the dollars.</p>`
-    + (dev?.total?.tokens ? `<h3>Building the studio</h3><p class="hint">Apart from the posts: <b>${tokenLabel(dev.total.tokens)}</b> tokens in ${dev.total.sessions} project sessions, ${Math.round(100 * dev.total.cache_read / dev.total.tokens)}% of it the same conversation read again. Measured, ${esc(ist(dev.total.at))}. Tokens per change can't be measured.</p>` : '');
+  }).join('') + `<p class="hint">Measured from each build's receipts${book.at ? ', ' + esc(ist(book.at)) : ''}. Pictures and clips are in the dollars.</p>`;
 }
 // Every carousel build that failed, played again free on today's engine (Archit 2026-12-25). Finance_Repo's
 // engine/replay_history.py writes studio/benchmarks/history.json; the two figures are never added together.
@@ -1153,6 +1152,140 @@ function renderFailureBook(book) {
       ${rows.map(r => line(`${r.stage || 'no stage'}: ${REPLAY[r.original] || r.original}`, r.completed ? 'finishes' : r.stopped_at ? 'at ' + esc(r.stopped_at) : '', ist(r.at) + ((r.lines || [])[0] ? ' · ' + r.lines[0].slice(0, 140) : ''))).join('')}</details>`).join('')
     + `<p class="hint">Engine ${esc(book.engine)}, ${esc(ist(book.at))}. It shows what code refuses, not how good real pictures or a real review would be.</p>`;
 }
+// Learning & Improvement (Archit 2026-12-25): sums only, no model. Builds: Finance_Repo studio/learning-board.json (engine/learning_board.py, one
+// row per IST day, written after every build). Findings: learnings/index.json on the `learnings` branch, read here and never written; its texts
+// come from the other account, so they are escaped, and a pull request is linked by its number only. A record that can't be read says so, never 0.
+const learnData = { board: null, index: null, history: null, dev: null };
+const indianDay = at => new Date(Number(at) + analyticsOffset).toISOString().slice(0, 10);
+const SETTLED = new Set(['CLOSED', 'REJECTED', 'WITHDRAWN']);
+const FIND_STATUS = { SUBMITTED: 'Submitted', REVIEWED: 'Reviewed', ACCEPTED: 'Accepted', ADAPTED: 'Adapted', DEFERRED: 'Deferred', REJECTED: 'Rejected',
+  IMPLEMENTED: 'Implemented', VERIFIED: 'Verified', CLOSED: 'Closed', REOPENED: 'Reopened', WITHDRAWN: 'Withdrawn' };
+const accountName = who => ({ 'account-1': 'Account 1', 'account-2': 'Account 2' })[who] || (who ? String(who) : '—');
+const findingsOf = index => (Array.isArray(index?.findings) ? index.findings : []).filter(f => f && !String(f.area || '').startsWith('handoff-test'));
+const criticalOf = list => list.filter(f => f.priority === 'P0' && !SETTLED.has(f.status));
+function learnWindows(now = Date.now()) {              // [from, to) in ms, on Indian days
+  const [week, end] = analyticsPeriod(0, now), day = analyticsDay;
+  return { today: [end - day, end], yesterday: [end - 2 * day, end - day], week: [week, end], before: [week - 7 * day, week], life: [-Infinity, Infinity] };
+}
+function learnSum(board, [from, to]) {
+  const out = {};
+  for (const [d, row] of Object.entries(board?.days || {})) {
+    const at = Date.parse(d + 'T00:00:00+05:30');
+    if (at >= from && at < to) for (const [k, v] of Object.entries(row)) out[k] = (out[k] || 0) + v;
+  }
+  return out;
+}
+// how many findings reached this status in the window; one that reaches it twice in the window counts once
+const reached = (list, status, [from, to]) => list.filter(f => (f.events || []).some(e => e.status === status && Date.parse(e.at) >= from && Date.parse(e.at) < to)).length;
+// recovered builds are a level, not a sum: a window's figure is the level at its end less the level before it, and unknown without both
+function recoveredIn(board, history, [from, to]) {
+  const level = o => (o?.cleared || 0) + (o?.earlier || 0);
+  const marks = Object.entries(board?.recovery || {}).map(([d, r]) => [d, level(r)]);
+  if (history?.original && history.at) marks.push([indianDay(Date.parse(history.at)), level(history.original)]);
+  if (!marks.length) return null;
+  const at = limit => marks.filter(([d]) => Date.parse(d + 'T00:00:00+05:30') < limit).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).at(-1)?.[1];
+  if (from === -Infinity) return at(Infinity);
+  const a = at(from), b = at(to);
+  return a == null || b == null ? null : b - a;
+}
+const FROM_STEPS = Date.parse('2026-12-22T00:00:00+05:30');      // the build kept no step rows before: no "was 0" for weeks nobody recorded
+const learnDollars = n => '$' + (n >= 100 ? Math.round(n) : n.toFixed(2));
+const shortCount = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+const count = key => ({ of: s => s[key] || 0, show: n => shortCount.format(n) });
+const ratio = (top, under) => ({ of: s => s[under] ? (s[top] || 0) / s[under] : null, show: n => Math.round(100 * n) + '%', note: s => s[under] ? `${s[top] || 0} of ${s[under]}` : '' });
+const LEARN_ROWS = [
+  [['Carousels started', count('attempted')], ['Carousels completed', { ...count('completed'), under: s => s.needs_repair ? `${s.needs_repair} need repair` : '' }],
+    ['Right first time', ratio('first_try', 'settled')], ['Reels started', count('reels_attempted')], ['Reels completed', count('reels_completed')]],
+  [['Tokens per completed carousel', { of: s => s.completed ? (s.done_tokens || 0) / s.completed : null, show: n => shortCount.format(n) }],
+    ['Spend per completed carousel', { of: s => s.completed ? (s.done_usd || 0) / s.completed : null, show: learnDollars }],
+    ['All production tokens', count('tokens')], ['All production spend', { of: s => s.usd || 0, show: learnDollars }]],
+  [['Full reviews', { ...count('reviews'), since: FROM_STEPS }], ['Targeted rechecks', { ...count('rechecks'), since: FROM_STEPS }], ['Same request paid twice', { ...count('paid_twice'), since: FROM_STEPS }],
+    ['Picture or clip bought again', { ...count('rebought'), under: s => s.rebought_usd ? learnDollars(s.rebought_usd) : '' }], ['Asked again after our checks refused', { ...count('asked_again'), since: FROM_STEPS }]],
+];
+function learnDays(rule, end) {                         // the last seven days as small bars, today last
+  const got = [...Array(7)].map((_, i) => rule.of(learnSum(learnData.board, [end - (7 - i) * analyticsDay, end - (6 - i) * analyticsDay])) || 0);
+  const top = Math.max(...got);
+  return top ? `<span class="days" role="img" aria-label="Last seven days: ${got.map(n => esc(rule.show(n))).join(', ')}" title="${got.map(n => esc(rule.show(n))).join(' · ')}">${got.map(n => `<i style="height:${Math.round(100 * n / top)}%"></i>`).join('')}</span>` : '';
+}
+function learnTable(win) {
+  const cols = ['today', 'yesterday', 'week', 'life'];
+  const cell = (n, show, more = '') => `<td>${n == null ? '—' : `<b>${esc(show(n))}</b>`}${more}</td>`;
+  const small = t => t ? `<small>${esc(t)}</small>` : '';
+  const sums = Object.fromEntries(Object.entries(win).map(([k, w]) => [k, learnSum(learnData.board, w)]));
+  const groups = learnData.board ? LEARN_ROWS.map(rows => rows.map(([name, r]) => `<tr><th scope="row">${esc(name)}</th>${cols.map(k => {
+    const n = r.of(sums[k]), was = r.of(sums.before);
+    return cell(n, r.show, small(r.note?.(sums[k])) + small(r.under?.(sums[k])) + (k === 'week' ? small(was == null || win.before[0] < (r.since || 0) ? '' : 'was ' + r.show(was)) + learnDays(r, win.week[1]) : ''));
+  }).join('')}</tr>`)) : [];
+  const got = (name, of, since = 0) => `<tr><th scope="row">${esc(name)}</th>${cols.map(k => cell(of(win[k]), n => String(n), k === 'week' && win.before[0] >= since && of(win.before) != null ? small('was ' + of(win.before)) : '')).join('')}</tr>`;
+  const o = learnData.history?.original;
+  if (o) groups.push([got('Past failures recovered', w => recoveredIn(learnData.board, learnData.history, w))]);
+  if (learnData.index) {
+    const list = findingsOf(learnData.index);
+    const first = Math.min(...list.flatMap(f => (f.events || []).map(e => Date.parse(e.at))));
+    groups.push([['Findings submitted', 'SUBMITTED'], ['Accepted', 'ACCEPTED'], ['Adapted', 'ADAPTED'], ['Rejected', 'REJECTED'], ['Fixes implemented', 'IMPLEMENTED'],
+      ['Fixes verified by Account 2', 'VERIFIED']].map(([name, st]) => got(name, w => reached(list, st, w), first)));
+  }
+  return `<table class="learnTable"><thead><tr><td></td><th scope="col">Today</th><th scope="col">Yesterday</th><th scope="col">7 days</th><th scope="col">Lifetime</th></tr></thead>
+    ${groups.map(rows => `<tbody class="grp">${rows.join('')}</tbody>`).join('')}</table>`;
+}
+function learnSummary(win) {                            // the day in one or two sentences, from the same sums
+  const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+  const say = (name, w) => {
+    const s = learnSum(learnData.board, w), list = findingsOf(learnData.index);
+    const parts = [`${many(s.completed || 0, 'carousel', 'carousels')} completed of ${s.attempted || 0} started`];
+    if (s.reels_completed) parts.push(`${many(s.reels_completed, 'reel', 'reels')} completed`);
+    parts.push(`${tokenLabel(s.tokens || 0)} tokens and ${learnDollars(s.usd || 0)} in ${many(s.builds || 0, 'build', 'builds')}`);
+    if (learnData.index) parts.push(`${many(reached(list, 'SUBMITTED', w), 'finding', 'findings')} submitted`);
+    return `<b>${name}:</b> ${esc(parts.join(', '))}.`;
+  };
+  return learnData.board ? `<p>${say('Today', win.today)}<br>${say('Yesterday', win.yesterday)}</p>` : '<p class="hint">The build figures appear after the next build.</p>';
+}
+function devLine(dev) {                                 // our own sessions: a running count, so a period has a figure only between two readings
+  if (!dev?.total?.tokens) return '';
+  const all = s => s.input + s.cache_write + s.cache_read + s.output, reads = dev.readings || [], seen = {};
+  for (const r of reads.slice(0, -1)) Object.assign(seen, r.sessions);
+  const before = Object.values(seen).reduce((n, s) => n + all(s), 0), prev = reads.at(-2)?.at;
+  return `<h3>Building the studio</h3><p class="hint">Not part of any figure above: <b>${tokenLabel(dev.total.tokens)}</b> tokens in ${dev.total.sessions} project sessions up to ${esc(ist(dev.total.at))}.
+    ${prev ? `<b>${tokenLabel(dev.total.tokens - before)}</b> of them since the reading before, ${esc(ist(prev))}.` : 'Only one reading so far, so no daily figure yet.'}</p>`;
+}
+function renderFindings() {
+  const box = $('findList');
+  if (!learnData.index) { box.innerHTML = '<p class="hint">The findings could not be read just now.</p>'; return }
+  const list = findingsOf(learnData.index), show = $('findStatus').value, words = $('findQ').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const text = f => [f.id, f.title, f.area, f.priority, FIND_STATUS[f.status], accountName(f.owner), f.reason, ...(f.prs || []).map(n => '#' + n)].join(' ').toLowerCase();
+  const rows = list.filter(f => show === 'all' || (show === 'critical' ? criticalOf([f]).length : SETTLED.has(f.status) === (show === 'closed')))
+    .filter(f => { const t = text(f); return words.every(w => t.includes(w)) })
+    .sort((a, b) => String(a.priority).localeCompare(String(b.priority)) || String(b.updated_at).localeCompare(String(a.updated_at)));
+  const prs = f => (Array.isArray(f.prs) ? f.prs : []).filter(n => Number.isInteger(n) && n > 0).map(n => `<a href="https://github.com/${esc(cfg().repo)}/pull/${n}" target="_blank" rel="noopener">#${n}</a>`).join('') || '—';
+  box.innerHTML = `<p class="hint">${rows.length} of ${list.length} shown</p>` + (rows.length ? `<table class="learnTable"><thead><tr><th scope="col">Priority</th><th scope="col">Finding</th><th scope="col">Status</th><th scope="col">PR</th></tr></thead><tbody>
+    ${rows.map(f => `<tr><td${criticalOf([f]).length ? ' class="over"' : ''}><b>${esc(f.priority || '—')}</b></td><td class="what">${esc(f.title || f.id)}<small>${esc(f.area || '')}${f.reason ? ' · ' + esc(f.reason) : ''}</small></td>
+      <td>${esc(FIND_STATUS[f.status] || f.status || '—')}<small>${SETTLED.has(f.status) || !f.owner ? '' : 'Next: ' + esc(accountName(f.owner)) + ' · '}${Number.isFinite(Date.parse(f.updated_at)) ? esc(dmy(f.updated_at)) : ''}</small></td><td>${prs(f)}</td></tr>`).join('')}</tbody></table>` : '')
+    + ((learnData.index.assignments || []).some(a => ['ASSIGNED', 'DELIVERED'].includes(a.status) && !String(a.area || '').startsWith('handoff-test'))
+      ? `<p class="hint">Given to Account 2: ${learnData.index.assignments.filter(a => ['ASSIGNED', 'DELIVERED'].includes(a.status) && !String(a.area || '').startsWith('handoff-test')).map(a => esc(`${a.title} (${a.status.toLowerCase()})`)).join(' · ')}</p>` : '');
+}
+function renderLearning() {
+  $('learnCard').classList.toggle('hide', !learnData.board && !learnData.index);
+  const win = learnWindows(), critical = criticalOf(findingsOf(learnData.index)), h = learnData.history, b = learnData.board;
+  const open = $('learnHow')?.open;
+  $('learnBoard').innerHTML = `${learnData.index ? `<p${critical.length ? ' class="over"' : ''}><b>${critical.length ? `${critical.length} critical ${critical.length === 1 ? 'issue' : 'issues'} open` : 'No critical issue open'}</b></p>` : ''}
+    ${learnSummary(win)}${learnTable(win)}${devLine(learnData.dev)}
+    <details class="analytics-help" id="learnHow"${open ? ' open' : ''}><summary>How these are counted</summary><ul>
+      <li>Days are Indian days. Lifetime starts ${b?.since ? esc(dmy(b.since + 'T12:00:00+05:30')) : 'with the first record'}, when usage was first recorded. Test posts are included. Under 7 days: the seven days before, and one bar per day.</li>
+      <li>Completed means finished with every check passed. A post that ended needing repair is not completed. Its tokens and spend include all its failed builds.</li>
+      <li>Right first time: finished clean with no failed build before, out of the posts started in that period that have ended or failed once.</li>
+      <li>Before 22 December an agent steered each build, which made token totals far larger, and reviews and refused answers were not recorded.${b ? ` ${learnSum(b, win.life).unread || 0} builds have a meter that nobody read, so their totals are a minimum.` : ''}</li>
+      <li>Picture or clip bought again: for the same place in the post. Its brief may have changed, so not every one was a waste.</li>
+      <li>Asked again: a second answer from the same stage in one build. A provider's own retries are not in it.</li>
+      ${h?.original ? `<li>Past failures recovered: ${h.original.cleared} original stops cleared and ${h.original.earlier} now stopped earlier at no cost, of ${h.builds_failed} failed builds replayed. A dash means no replay reading before that period.</li>` : ''}
+      <li>Findings count once per status in each period. Critical means priority P0 and not closed, rejected or withdrawn.</li></ul>
+      <p class="hint">${b?.at ? `Last build in these figures: ${esc(ist(b.at))}. ` : ''}Counted by code from saved records.</p></details>`;
+  renderFindings();
+}
+async function loadLearnings() {
+  return api(`/repos/${cfg().repo}/contents/learnings/index.json?ref=learnings`, { headers: { Accept: 'application/vnd.github.raw+json' } });
+}
+$('findQ').oninput = renderFindings;
+$('findStatus').onchange = renderFindings;
 async function loadAnalytics(quiet) {
   const serial = ++analyticsLoad;
   const refresh = $('analyticsRefresh');
@@ -1161,19 +1294,23 @@ async function loadAnalytics(quiet) {
   if (quiet !== true) $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
   try {
     const [from, to] = analyticsPeriod(0);
-    const [ledger, monthly, running, goal, dev, failures] = await Promise.all([
+    const [ledger, monthly, running, goal, dev, failures, board, findings] = await Promise.all([
       usageFile('studio/carousel-usage.json').catch(error => { if (error.status === 404) return {}; throw error; }),
       monthlyAnalytics(from - 7 * analyticsDay, to),
       liveAnalyticsRuns(),
       usageFile('studio/post-tokens.json').catch(() => null),
       usageFile('studio/dev-usage.json').catch(() => null),
-      usageFile('studio/benchmarks/history.json').catch(() => null)
+      usageFile('studio/benchmarks/history.json').catch(() => null),
+      usageFile('studio/learning-board.json').catch(() => null),
+      loadLearnings().catch(() => null)
     ]);
     if (serial !== analyticsLoad) return;
     const finished = { ...ledger.runs, ...monthly };
     analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
     renderAnalytics();
-    try { renderTokenGoal(goal, dev) } catch { $('tokenGoal').classList.add('hide') }
+    Object.assign(learnData, { board, index: findings, history: failures, dev });
+    try { renderLearning() } catch { $('learnCard').classList.add('hide') }
+    try { renderTokenGoal(goal) } catch { $('tokenGoal').classList.add('hide') }
     try { renderFailureBook(failures) } catch { $('failureBook').classList.add('hide') }
     analyticsTimer = setTimeout(() => { if (store.get(K.tab)==='studio' && subOf('studio')==='analytics' && !document.hidden) loadAnalytics(true) }, running.length ? 40000 : 180000);
   } catch (error) {

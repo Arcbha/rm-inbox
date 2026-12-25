@@ -1,0 +1,122 @@
+{
+ "schema": 1,
+ "totals": {},
+ "assignments": [],
+ "findings": [
+  {
+   "id": "A2-1",
+   "title": "A true date is moved <img src=x onerror=alert(1)>",
+   "area": "engine/fact_pack.py",
+   "priority": "P0",
+   "status": "ADAPTED",
+   "owner": "account-1",
+   "decision": null,
+   "reason": "A smaller fix <b>of ours</b>",
+   "prs": [
+    645
+   ],
+   "updated_at": "2026-12-14T18:31:00+00:00",
+   "submitted_at": "2026-12-14T10:00:00+00:00",
+   "events": [
+    {
+     "status": "SUBMITTED",
+     "at": "2026-12-14T10:00:00+00:00",
+     "by": "account-2"
+    },
+    {
+     "status": "ADAPTED",
+     "at": "2026-12-14T18:31:00+00:00",
+     "by": "account-2"
+    }
+   ]
+  },
+  {
+   "id": "A2-2",
+   "title": "Facts step pays twice",
+   "area": "engine/fact_pack.py",
+   "priority": "P1",
+   "status": "VERIFIED",
+   "owner": "account-1",
+   "decision": null,
+   "reason": null,
+   "prs": [
+    701,
+    "javascript:1"
+   ],
+   "updated_at": "2026-12-14T12:00:00+00:00",
+   "submitted_at": "2026-12-14T09:00:00+00:00",
+   "events": [
+    {
+     "status": "SUBMITTED",
+     "at": "2026-12-14T09:00:00+00:00",
+     "by": "account-2"
+    },
+    {
+     "status": "SUBMITTED",
+     "at": "2026-12-14T09:30:00+00:00",
+     "by": "account-2"
+    },
+    {
+     "status": "ACCEPTED",
+     "at": "2026-12-14T10:00:00+00:00",
+     "by": "account-2"
+    },
+    {
+     "status": "IMPLEMENTED",
+     "at": "2026-12-14T11:00:00+00:00",
+     "by": "account-2"
+    },
+    {
+     "status": "VERIFIED",
+     "at": "2026-12-14T12:00:00+00:00",
+     "by": "account-2"
+    }
+   ]
+  },
+  {
+   "id": "A2-3",
+   "title": "A rule that costs more than it saves",
+   "area": "engine/claims.py",
+   "priority": "P0",
+   "status": "REJECTED",
+   "owner": null,
+   "decision": null,
+   "reason": null,
+   "prs": [],
+   "updated_at": "2026-12-14T18:31:00+00:00",
+   "submitted_at": "2026-12-14T18:31:00+00:00",
+   "events": [
+    {
+     "status": "SUBMITTED",
+     "at": "2026-12-14T18:31:00+00:00",
+     "by": "account-2"
+    },
+    {
+     "status": "REJECTED",
+     "at": "2026-12-14T18:31:00+00:00",
+     "by": "account-2"
+    }
+   ]
+  },
+  {
+   "id": "A2-4",
+   "title": "Handoff test",
+   "area": "handoff-test",
+   "priority": "P0",
+   "status": "SUBMITTED",
+   "owner": "account-1",
+   "decision": null,
+   "reason": null,
+   "prs": [],
+   "updated_at": "2026-12-14T18:31:00+00:00",
+   "submitted_at": "2026-12-14T18:31:00+00:00",
+   "events": [
+    {
+     "status": "SUBMITTED",
+     "at": "2026-12-14T18:31:00+00:00",
+     "by": "account-2"
+    }
+   ]
+  }
+ ]
+}

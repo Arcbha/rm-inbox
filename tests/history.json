@@ -1,11 +1,11 @@
 {
  "about": "mock",
  "engine": "abc123456",
- "at": "2026-12-25T10:00:00Z",
+ "at": "2026-12-14T19:00:00Z",
  "full": true,
  "original": {
-  "cleared": 1,
-  "earlier": 0,
+  "cleared": 3,
+  "earlier": 2,
   "open": 0,
   "other": 0,
   "review": 0,
