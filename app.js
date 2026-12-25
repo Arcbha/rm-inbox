@@ -1132,6 +1132,27 @@ function renderTokenGoal(book, dev) {
   }).join('') + `<p class="hint">Measured from each build's receipts${book.at ? ', ' + esc(ist(book.at)) : ''}. Pictures and clips are in the dollars.</p>`
     + (dev?.total?.tokens ? `<h3>Building the studio</h3><p class="hint">Apart from the posts: <b>${tokenLabel(dev.total.tokens)}</b> tokens in ${dev.total.sessions} project sessions, ${Math.round(100 * dev.total.cache_read / dev.total.tokens)}% of it the same conversation read again. Measured, ${esc(ist(dev.total.at))}. Tokens per change can't be measured.</p>` : '');
 }
+// Every carousel build that failed, played again free on today's engine (Archit 2026-12-25). Finance_Repo's
+// engine/replay_history.py writes studio/benchmarks/history.json; the two figures are never added together.
+const REPLAY = { cleared: 'cleared', earlier: 'now stopped earlier, free', open: 'still open', other: 'stops on another finding', review: 'needs a paid review to know', outage: 'a provider was out that day', untested: 'no fair replay' };
+function renderFailureBook(book) {
+  const box = $('failureBook');
+  box.classList.toggle('hide', !book?.builds?.length);
+  if (!book?.builds?.length) return;
+  const open = new Set([...box.querySelectorAll('details[open]')].map(e => e.dataset.post));
+  const o = book.original, posts = new Map();
+  for (const b of book.builds) posts.set(b.slug, [...(posts.get(b.slug) || []), b]);
+  const line = (name, n, small) => `<div class="stageLine"><div>${esc(name)}${small ? `<small>${esc(small)}</small>` : ''}</div><div>${n}</div></div>`;
+  box.innerHTML = `<h3>Past failures on today's engine</h3>
+    <p class="hint">Replayed free, with saved answers and stand-in pictures. Original stop cleared: <b>${o.cleared} of ${book.builds_failed}</b> builds. Whole post finished: <b>${book.completed_posts.length} of ${book.posts}</b> posts.</p>
+    <details data-post="all"${open.has('all') ? ' open' : ''}><summary><span><b>${book.builds_failed} failed builds</b><small>by what happens to the original stop</small></span></summary>
+    ${Object.entries(REPLAY).map(([k, name]) => line(name[0].toUpperCase() + name.slice(1), o[k] || 0)).join('')}
+    ${book.worse?.length ? `<p class="hint over">Worse than the last run: ${book.worse.map(esc).join(', ')}</p>` : ''}</details>`
+    + [...posts].reverse().map(([slug, rows]) => `<details data-post="${esc(slug)}"${open.has(slug) ? ' open' : ''}><summary><span><b>${esc(slug)}</b>
+      <small>${rows.filter(r => r.original === 'cleared').length} of ${rows.length} cleared · ${book.completed_posts.includes(slug) ? 'finishes offline' : 'does not finish offline yet'}</small></span></summary>
+      ${rows.map(r => line(`${r.stage || 'no stage'}: ${REPLAY[r.original] || r.original}`, r.completed ? 'finishes' : r.stopped_at ? 'at ' + esc(r.stopped_at) : '', ist(r.at) + ((r.lines || [])[0] ? ' · ' + r.lines[0].slice(0, 140) : ''))).join('')}</details>`).join('')
+    + `<p class="hint">Engine ${esc(book.engine)}, ${esc(ist(book.at))}. It shows what code refuses, not how good real pictures or a real review would be.</p>`;
+}
 async function loadAnalytics(quiet) {
   const serial = ++analyticsLoad;
   const refresh = $('analyticsRefresh');
@@ -1140,18 +1161,20 @@ async function loadAnalytics(quiet) {
   if (quiet !== true) $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
   try {
     const [from, to] = analyticsPeriod(0);
-    const [ledger, monthly, running, goal, dev] = await Promise.all([
+    const [ledger, monthly, running, goal, dev, failures] = await Promise.all([
       usageFile('studio/carousel-usage.json').catch(error => { if (error.status === 404) return {}; throw error; }),
       monthlyAnalytics(from - 7 * analyticsDay, to),
       liveAnalyticsRuns(),
       usageFile('studio/post-tokens.json').catch(() => null),
-      usageFile('studio/dev-usage.json').catch(() => null)
+      usageFile('studio/dev-usage.json').catch(() => null),
+      usageFile('studio/benchmarks/history.json').catch(() => null)
     ]);
     if (serial !== analyticsLoad) return;
     const finished = { ...ledger.runs, ...monthly };
     analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
     renderAnalytics();
     try { renderTokenGoal(goal, dev) } catch { $('tokenGoal').classList.add('hide') }
+    try { renderFailureBook(failures) } catch { $('failureBook').classList.add('hide') }
     analyticsTimer = setTimeout(() => { if (store.get(K.tab)==='studio' && subOf('studio')==='analytics' && !document.hidden) loadAnalytics(true) }, running.length ? 40000 : 180000);
   } catch (error) {
     if (serial !== analyticsLoad) return;
