@@ -1107,6 +1107,7 @@ async function liveAnalyticsRuns() {
 }
 // Model tokens per carousel, every attempt counted, against the plan's targets (Archit 2026-12-24). Finance_Repo's
 // engine/token_ledger.py writes studio/post-tokens.json after every build; this page only shows it.
+const KIND_TRY = { fresh: 'fresh start', rework: 'rework on saved work', continuation: 'same request went on' };   // token_ledger once_per_request (E-247)
 function renderTokenGoal(book, dev) {
   const box = $('tokenGoal');
   const posts = (book?.posts || []).filter(p => p.path === 'controller').slice(0, 8);
@@ -1120,9 +1121,11 @@ function renderTokenGoal(book, dev) {
     const all = p.lifetime, one = p.since_fresh;
     const models = ['deepseek', 'sol', 'opus', 'sonnet'].map(m => line({ deepseek: 'DeepSeek', sol: 'Sol', opus: 'Opus', sonnet: 'Sonnet' }[m], all.models[m]?.tokens || 0, goal[m])).join('');
     const stages = Object.entries(all.stages).map(([s, by]) => [s, Object.values(by).reduce((a, b) => a + b, 0)]).sort((a, b) => b[1] - a[1]).slice(0, 4);
-    const tries = p.attempts.map((a, i) => `<div class="stageLine"><div>${i + 1}. ${esc(a.status || '')}${a.stopped ? ' at ' + esc(a.stopped) : ''}<small>${esc(ist(a.at))} · ${esc(a.start || '')}${a.engine ? ' · engine ' + esc(a.engine) : ''}</small></div><div>${tokenLabel(a.tokens || 0)}${a.unknown ? '<small>partly read</small>' : ''}</div></div>`).join('');
+    const tries = p.attempts.map((a, i) => `<div class="stageLine"><div>${i + 1}. ${esc(a.status || '')}${a.stopped ? ' at ' + esc(a.stopped) : ''}<small>${esc(ist(a.at))} · ${esc(KIND_TRY[a.kind] || a.start || '')}${a.waited ? ' · ended waiting for a limit or provider' : ''}${a.engine ? ' · engine ' + esc(a.engine) : ''}${a.counted_in ? ' · spend counted once on its request' : a.usd ? ' · $' + Number(a.usd).toFixed(3) : ''}</small></div><div>${tokenLabel(a.tokens || 0)}${a.unknown ? '<small>partly read</small>' : ''}</div></div>`).join('');
+    const k = all.kinds, fp = all.first_pass;
+    const split = k ? `<p class="hint">Builds: ${k.fresh} fresh · ${k.rework} rework · ${k.continuation} continuation${k.continuation === 1 ? '' : 's'} of the same request · ${k.wait} ended waiting.${fp && fp[1] ? ` First-pass acceptance <b>${fp[0]} of ${fp[1]}</b> steps (${Math.round(100 * fp[0] / fp[1])}%).` : ''}</p>` : '';
     return `<details data-post="${esc(p.slug)}"${open.has(p.slug) ? ' open' : ''}><summary><span><b>${esc(p.slug)}</b><small>${ended[p.outcome] || 'not finished'}${p.test ? ' · test' : ''} · ${all.attempts} ${all.attempts === 1 ? 'attempt' : 'attempts'}</small></span>
-      <strong${all.tokens > goal.total ? ' class="over"' : ''}>${tokenLabel(all.tokens)}</strong></summary>${models}
+      <strong${all.tokens > goal.total ? ' class="over"' : ''}>${tokenLabel(all.tokens)}</strong></summary>${models}${split}
       ${one.attempts < all.attempts ? `<p class="hint">${tokenLabel(one.tokens)} since its last fresh start (${one.attempts} ${one.attempts === 1 ? 'attempt' : 'attempts'}).</p>` : ''}
       <p class="hint">Most used by: ${stages.map(([s, n]) => `${esc(s)} ${tokenLabel(n)}`).join(' · ')}. Whole reviews ${all.reviews[0]}, rechecks ${all.reviews[1]}. Model shell commands ${all.commands}${all.commands_unread ? '+' : ''}. Spend $${Number(all.usd).toFixed(2)}.</p>
       <details data-post="${esc(p.slug)}:tries"${open.has(p.slug + ':tries') ? ' open' : ''}><summary>Attempts</summary>${tries}</details></details>`;
