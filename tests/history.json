@@ -10,6 +10,7 @@
   "other": 0,
   "review": 0,
   "outage": 1,
+  "unsaved": 1,
   "untested": 0
  },
  "builds_failed": 2,

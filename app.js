@@ -1134,7 +1134,7 @@ function renderTokenGoal(book, dev) {
 }
 // Every carousel build that failed, played again free on today's engine (Archit 2026-12-25). Finance_Repo's
 // engine/replay_history.py writes studio/benchmarks/history.json; the two figures are never added together.
-const REPLAY = { cleared: 'cleared', earlier: 'now stopped earlier, free', open: 'still open', other: 'stops on another finding', review: 'needs a paid review to know', outage: 'a provider was out that day', untested: 'no fair replay' };
+const REPLAY = { cleared: 'cleared', earlier: 'now stopped earlier, free', open: 'still open', other: 'stops on another finding', review: 'needs a paid review to know', outage: 'a provider was out that day', unsaved: 'the model\'s answer was not saved', untested: 'no fair replay' };
 function renderFailureBook(book) {
   const box = $('failureBook');
   box.classList.toggle('hide', !book?.builds?.length);
