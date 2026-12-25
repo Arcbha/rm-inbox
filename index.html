@@ -502,11 +502,11 @@ code{font-size:13px;background:rgba(13,18,34,.06);border-radius:6px;padding:1px 
 .usageStrip small{display:block;color:#d4d9e5;font-size:11px}
 .usageStrip strong{font-size:clamp(16px,4.8vw,22px);font-variant-numeric:tabular-nums}
 #analyticsSummary p{font-size:12px;margin:9px 0}
-#tokenGoal{margin-top:14px}#tokenGoal h3{font-size:15px;margin:0 0 2px}#tokenGoal p+h3{margin-top:14px}#tokenGoal p{font-size:12px;margin:6px 0}
-#tokenGoal .over{color:var(--loss)}#tokenGoal details>summary{display:flex;align-items:center;gap:10px;font-size:14px}
-#tokenGoal details>summary b{overflow-wrap:anywhere}
-#tokenGoal details>summary small{display:block;font-size:11px;color:var(--sub);font-weight:450;margin-top:3px}
-#tokenGoal details>summary strong{margin-left:auto}
+:is(#tokenGoal,#failureBook){margin-top:14px}:is(#tokenGoal,#failureBook) h3{font-size:15px;margin:0 0 2px}:is(#tokenGoal,#failureBook) p+h3{margin-top:14px}:is(#tokenGoal,#failureBook) p{font-size:12px;margin:6px 0}
+:is(#tokenGoal,#failureBook) .over{color:var(--loss)}:is(#tokenGoal,#failureBook) details>summary{display:flex;align-items:center;gap:10px;font-size:14px}
+:is(#tokenGoal,#failureBook) details>summary b{overflow-wrap:anywhere}
+:is(#tokenGoal,#failureBook) details>summary small{display:block;font-size:11px;color:var(--sub);font-weight:450;margin-top:3px}
+:is(#tokenGoal,#failureBook) details>summary strong{margin-left:auto}
 [data-sub=analytics] .analytics-help{border-top:1px solid var(--line);padding-top:8px}
 [data-sub=analytics] summary{cursor:pointer;padding-block:5px;font-weight:600;color:var(--ink)}
 .usageHeading{font-size:15px;margin:18px 4px 10px}
@@ -912,6 +912,7 @@ h1 .logo,.btn.primary,.tabs,.chatfab{box-shadow:none}
             <label>Activity <select id="analyticsFormat"><option value="all">All activity</option><option value="poster">Posters</option><option value="carousel" selected>Carousels</option><option value="reel">Reels</option><option value="chat">Studio Chat</option><option value="brief">Top 5 briefs</option><option value="study">Reference study</option></select></label>
           </div>
           <div id="tokenGoal" class="hide"></div>
+          <div id="failureBook" class="hide"></div>
           <div id="analyticsSummary" aria-live="polite"><div class="empty">Loading…</div></div>
           <details class="analytics-help">
             <summary>How usage is calculated</summary>

@@ -1,0 +1,54 @@
+{
+ "about": "mock",
+ "engine": "abc123456",
+ "at": "2026-12-25T10:00:00Z",
+ "full": true,
+ "original": {
+  "cleared": 1,
+  "earlier": 0,
+  "open": 0,
+  "other": 0,
+  "review": 0,
+  "outage": 1,
+  "untested": 0
+ },
+ "builds_failed": 2,
+ "builds_fair": 2,
+ "completed_builds": 1,
+ "completed_posts": [
+  "postmarket-2026-12-21-v2"
+ ],
+ "posts": 2,
+ "broken": [],
+ "worse": [],
+ "better": [],
+ "still_stops": {},
+ "builds": [
+  {
+   "id": "build-20261224-1-midday-2026-12-21-v2",
+   "slug": "midday-2026-12-21-v2",
+   "at": "2026-12-24T03:00:00+05:30",
+   "stage": "facts",
+   "original": "cleared",
+   "completed": false,
+   "stopped_at": "plan",
+   "lines": [
+    "no saved plan answer"
+   ],
+   "outage": false,
+   "cause": "x"
+  },
+  {
+   "id": "build-20261224-2-postmarket-2026-12-21-v2",
+   "slug": "postmarket-2026-12-21-v2",
+   "at": "2026-12-24T18:00:00+05:30",
+   "stage": "options",
+   "original": "outage",
+   "completed": true,
+   "stopped_at": "",
+   "lines": [],
+   "outage": true,
+   "cause": "HTTP 403"
+  }
+ ]
+}

@@ -28,6 +28,7 @@ files = {
     "studio/model-usage/2026-12.json": {"runs": {"one": run}},
     "studio/post-tokens.json": json.loads((ROOT / "tests/post-tokens.json").read_text()),
     "studio/dev-usage.json": json.loads((ROOT / "tests/dev-usage.json").read_text()),
+    "studio/benchmarks/history.json": json.loads((ROOT / "tests/history.json").read_text()),
     "live.json": {"updated": OLD, "runs": []},
 }
 
@@ -147,6 +148,14 @@ with sync_playwright() as pw:
     assert "352.29K" in goal.inner_text() and "rechecks 3" in goal.inner_text()
     page.locator("#analyticsRefresh").click()
     page.locator('#tokenGoal [data-post="midday-2026-12-21-v2"][open]').wait_for()
+    past = page.locator("#failureBook")
+    assert "1 of 2" in past.inner_text() and "2 failed builds" in past.inner_text()
+    past.locator('[data-post="all"] > summary').click()
+    assert "A provider was out that day" in past.inner_text()              # an outage is never shown as a repair
+    past.locator('[data-post="postmarket-2026-12-21-v2"] > summary').click()
+    assert "finishes offline" in past.inner_text() and "0 of 1 cleared" in past.inner_text()
+    if os.getenv("SHOT_PAST"):
+        past.screenshot(path=os.environ["SHOT_PAST"])
     if os.getenv("SHOT"):
         goal.screenshot(path=os.environ["SHOT"])
     for width in (320,390,768,1280):
