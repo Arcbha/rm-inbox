@@ -52,7 +52,10 @@
    "usd": 0.21,
    "builds": 3,
    "reviews": 1,
-   "asked_again": 2
+   "asked_again": 2,
+   "done_builds": 3,
+   "steps": 8,
+   "steps_first": 6
   }
  },
  "recovery": {
