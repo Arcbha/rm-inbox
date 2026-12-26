@@ -141,6 +141,21 @@ with sync_playwright() as pw:
       return !deepSeekAlerts([run(.12),run(.08)]).size && over.get('a').micros === 210000
         && over.get('a').partial && !deepSeekAlerts([run(null)]).size;
     }""")
+    assert page.evaluate("""() => {                        // five stories of one day are five posts, and a name is never borrowed
+      const run = (time, v, status, title = 'Gold', quota = 1) => ownStory({ id: `build-20261214-${time}-midday-2026-12-14-v${v}:1`, slug: 'midday-2026-12-14', title, status, kind: 'carousel',
+        at: `2026-12-14T1${time[1]}:00:00+05:30`, measurements: [{ model: 'sol', tokens: 100 }, ...Array(quota).fill({ model: 'codex-account', reading: 'measured', session_pct: 1 })] }, new Map([['midday-2026-12-14-v4', 'Gold']]));
+      const posts = postAnalytics([run('010000', 4, 'failed'), run('020000', 4, 'done', 'Gold', 4), run('030000', 7, 'failed')], analyticsPeriod(0), 'all');
+      const gold = posts.find(p => p.slug.endsWith('-v4')), wind = posts.find(p => p.slug.endsWith('-v7')), quota = analyticsMetric(gold.measurements, 'codex-account', gold.count);
+      const plain = ownStory({ id: 'one', slug: 'example', title: 'Example', measurements: [] }, new Map());
+      return posts.length === 2 && gold.count === 2 && gold.status === 'done' && gold.title === 'Gold' && textUsage(gold.measurements).total === 200
+        && wind.count === 1 && wind.title === 'midday-2026-12-14-v7' && quota.measured === 2 && plain.slug === 'example' && plain.title === 'Example';
+    }""")
+    assert page.evaluate("""() => {                        // over its token target is not failed; a certified post keeps its result after a later failure
+      const was = analyticsBook, tries = [{ run: 'b:1', status: 'done' }, { run: 'c:1', status: 'failed', stopped: 'loop' }];
+      analyticsBook = { target: { total: 110000, usd: .2 }, posts: [{ slug: 'x', outcome: 'publishable', attempts: tries, lifetime: { tokens: 150000, usd: .1, attempts: 2 } }] };
+      const html = postStoryLines(postStory({ slug: 'x' })); analyticsBook = was;
+      return html.includes('Certified') && html.includes('failed at loop') && html.includes('over the 110K target') && html.includes('within the $0.20 target');
+    }""")
     page.locator(".analytics-post > summary").click()
     page.locator(".analytics-post .analytics-help > summary").first.click()
     page.locator("#analyticsRefresh").click()

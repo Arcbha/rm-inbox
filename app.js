@@ -856,6 +856,14 @@ function analyticsPeriod(offset, now = Date.now()) {
   const end = Math.floor((now + analyticsOffset) / analyticsDay) * analyticsDay - analyticsOffset + (1 - offset) * analyticsDay;
   return [end - 7 * analyticsDay, end];
 }
+// A receipt's slug drops its -v number, but one day's -v2 to -v7 are different stories (2026-12-26: five were added up under Baanganga Gold).
+// The build id keeps the whole name. A name borrowed from a neighbour is dropped too: the preview list says whose it is.
+function ownStory(run, titles) {
+  const full = String(run.id || '').match(/^build-\d{8}-\d{6}-(.+):\d+$/)?.[1];
+  const slug = full && (full === run.slug || full.startsWith(run.slug + '-v')) ? full : run.slug;
+  const borrowed = [...titles].some(([other, title]) => other !== slug && title === run.title);
+  return { ...run, slug, title: titles.get(slug) || (borrowed || run.title === run.slug ? slug : run.title), measurements: (run.measurements || []).map(m => ({ ...m, run: run.id })) };
+}
 function postAnalytics(runs, [from, to], format) {
   const posts = new Map();
   for (const run of runs) {
@@ -879,11 +887,12 @@ function analyticsMetric(rows, key, attempts) {
   for (const row of applicable) if (Number.isFinite(row.spend) && row.currency) {
     spend.set(row.currency, (spend.get(row.currency) || 0) + row.spend);
   }
-  const measured = key === 'codex-account' ? applicable.filter(row => row.reading === 'measured').length : values.length;
+  const read = applicable.filter(row => key === 'codex-account' ? row.reading === 'measured' : Number.isFinite(row.session_pct));
+  const measured = new Set(read.map((row, i) => row.run || i)).size;       // attempts, not readings: one attempt can be read twice
   return { used: !!applicable.length, session: values.length ? sum(values) : null, tokens: tokens.length ? sum(tokens) : null,
     spend, images: sum(applicable.map(row => Number(row.images) || 0)),
     imageInputs: sum(applicable.map(row => Number(row.input_images) || 0)),
-    partial: (['deepseek', 'seedream'].includes(key) ? applicable.filter(row => Number.isFinite(row.spend)).length : measured) < applicable.length,
+    partial: (['deepseek', 'seedream'].includes(key) ? applicable.filter(row => Number.isFinite(row.spend)).length : read.length) < applicable.length,
     allocated: applicable.some(row => row.allocated), tokensPartial: applicable.some(row => row.tokens_partial),
     measured, attempts, reading: applicable.length === 1 ? applicable[0].reading : null };
 }
@@ -1043,6 +1052,23 @@ function deepSeekBadge(total) {
   const usd = (total.micros / 1e6).toFixed(6).replace(/(\.\d{2}\d*?)0+$/, '$1');
   return `<small class="spendAlert">DeepSeek ${total.partial?'at least ':''}$${usd} · over $0.20</small>`;
 }
+// Three separate answers per post: how it ended, how its newest attempt went, and what it cost against the target (Archit 2026-12-26)
+let analyticsBook = null, analyticsFailures = null;
+const POST_RESULT = { publishable: 'Certified', 'needs-repair': 'Needs repair' };
+function postStory(post) {
+  const got = (analyticsBook?.posts || []).find(p => p.slug === post.slug), last = got?.attempts.at(-1);
+  if (!last) return null;
+  const why = (analyticsFailures?.builds || []).find(b => b.id === last.run.replace(/:\d+$/, ''))?.cause;
+  return { result: POST_RESULT[got.outcome] || 'Not finished', ended: !!got.outcome, last, why: last.status === 'done' || !why ? '' : why.length > 160 ? why.slice(0, 157) + '…' : why, tokens: got.lifetime.tokens, usd: got.lifetime.usd, tries: got.lifetime.attempts, goal: analyticsBook.target };
+}
+function postStoryLines(story) {
+  if (!story) return '';
+  const line = (name, value, note) => `<div class="stageLine"><div>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}</div><div>${esc(value)}</div></div>`;
+  const { last, goal } = story, fell = last.status !== 'done';
+  return line('Result', story.result) + line('Latest attempt', fell ? `${last.status}${last.stopped ? ' at ' + last.stopped : ''}` : 'finished', story.why)
+    + line('Tokens, all attempts', tokenLabel(story.tokens), `${story.tokens > goal.total ? 'over' : 'within'} the ${tokenLabel(goal.total)} target`)
+    + line('Spend, all attempts', '$' + Number(story.usd).toFixed(2), `${story.usd > goal.usd ? 'over' : 'within'} the $${goal.usd.toFixed(2)} target`);
+}
 function renderAnalytics() {
   const range = $('analyticsPeriod').value;
   const period = analyticsPeriod(range === 'today' ? 0 : Number(range));
@@ -1081,11 +1107,12 @@ function renderAnalytics() {
       return analyticsTile(key, metric, average, averageImageSpend);
     }).join('')}</dl></details>${analyticsByAction(actionRuns)}` : '<div class="empty">No tracked activity in this period.</div>';
   $('analyticsPosts').innerHTML = posts.length ? '<h3 class="usageHeading">Usage by post</h3>' + posts.map(post => {
-    const usage = textUsage(post.measurements);
+    const usage = textUsage(post.measurements), story = postStory(post);
+    const state = story?.ended ? story.result + (story.last.status === 'done' ? '' : ', latest attempt ' + story.last.status) : post.status && post.status !== 'done' ? post.status : '';
     return `<details class="card analytics-post" data-slug="${esc(post.slug)}"${expanded.has(post.slug)?' open':''}>
-      <summary><span><b>${esc(post.title || post.slug)}</b>${deepSeekBadge(alerts.get(post.slug))}<small>${esc(dmy(post.at))} · ${post.count} ${post.count===1?'attempt':'attempts'}${post.status && post.status !== 'done' ? ' · '+esc(post.status) : ''}</small></span>
+      <summary><span><b>${esc(post.title || post.slug)}</b>${deepSeekBadge(alerts.get(post.slug))}<small>${esc(dmy(post.at))} · ${post.count} ${post.count===1?'attempt':'attempts'}${state ? ' · '+esc(state) : ''}${post.title && post.title !== post.slug ? ' · '+esc(post.slug) : ''}</small></span>
       <strong>${tokenLabel(usage.total)}<small>${usage.partial?'partial':'tokens'}</small></strong></summary>
-      ${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key, post.count))).join('')}</dl>` : '<p class="hint">No readings.</p>'}
+      ${postStoryLines(story)}${post.measurements.length ? `<dl class="analytics-metrics">${analyticsKeys(post.measurements).map(key => analyticsTile(key, analyticsMetric(post.measurements, key, post.count))).join('')}</dl>` : '<p class="hint">No readings.</p>'}
       ${stageDetails(post.measurements)}${analyticsAttempts(post)}</details>`;
   }).join('') : '';
   for (const el of $('analyticsPosts').querySelectorAll('details.analytics-help')) {
@@ -1341,7 +1368,7 @@ async function loadAnalytics(quiet) {
   if (quiet !== true) $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
   try {
     const [from, to] = analyticsPeriod(0);
-    const [ledger, monthly, running, goal, dev, failures, board, findings, milestone] = await Promise.all([
+    const [ledger, monthly, running, goal, dev, failures, board, findings, milestone, previews] = await Promise.all([
       usageFile('studio/carousel-usage.json').catch(error => { if (error.status === 404) return {}; throw error; }),
       monthlyAnalytics(from - 7 * analyticsDay, to),
       liveAnalyticsRuns(),
@@ -1350,11 +1377,14 @@ async function loadAnalytics(quiet) {
       usageFile('studio/benchmarks/history.json').catch(() => null),
       usageFile('studio/learning-board.json').catch(() => null),
       loadLearnings().catch(() => null),
-      usageFile('studio/benchmarks/milestone.json').catch(() => null)
+      usageFile('studio/benchmarks/milestone.json').catch(() => null),
+      usageFile('studio/previews/index.json').catch(() => null)
     ]);
     if (serial !== analyticsLoad) return;
     const finished = { ...ledger.runs, ...monthly };
-    analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
+    const titles = new Map((previews?.carousels || []).filter(e => e.kind !== 'poster' && e.title).map(e => [e.slug, e.title]));
+    analyticsRuns = [...Object.entries(finished).map(([id, run]) => ({ id, ...run })), ...running.filter(run => !Object.hasOwn(finished, run.id))].map(run => ownStory(run, titles));
+    analyticsBook = goal; analyticsFailures = failures;
     renderAnalytics();
     Object.assign(learnData, { board, index: findings, history: failures, dev, milestone });
     try { renderLearning() } catch { $('learnCard').classList.add('hide') }
