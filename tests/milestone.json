@@ -1,0 +1,67 @@
+{
+ "at": "2026-12-14T18:00:00+00:00",
+ "opened": "2026-12-14T12:00:00+05:30",
+ "opening_story": "a",
+ "targets": {
+  "posts": 5,
+  "tokens": 110000,
+  "attempts": 7,
+  "usd": 0.2,
+  "reader": 4,
+  "repeats": 0
+ },
+ "now": {
+  "in_a_row": 1,
+  "certified": 1,
+  "attempts": 2,
+  "tokens_per_post": 90000,
+  "usd_per_post": 0.25,
+  "reader_lowest": 4,
+  "repeats": 0,
+  "passed": false
+ },
+ "all": {
+  "stories": 2,
+  "certified": 1,
+  "attempts": 8,
+  "tokens_per_post": 170000,
+  "usd_per_post": 0.35,
+  "reader_lowest": 3,
+  "repeats": 1
+ },
+ "stories": [
+  {
+   "slug": "b",
+   "title": "",
+   "state": "failed",
+   "attempts": 6,
+   "tokens": 80000,
+   "usd": 0.1,
+   "reader": 3,
+   "repeats": 1,
+   "why": "<img src=x> stopped at review"
+  },
+  {
+   "slug": "a",
+   "title": "Story A",
+   "state": "certified",
+   "attempts": 2,
+   "tokens": 90000,
+   "usd": 0.25,
+   "reader": 4,
+   "repeats": 0,
+   "why": ""
+  },
+  {
+   "slug": "c",
+   "title": "",
+   "state": "queued",
+   "attempts": 0,
+   "tokens": 0,
+   "usd": 0,
+   "reader": null,
+   "repeats": 0,
+   "why": ""
+  }
+ ]
+}

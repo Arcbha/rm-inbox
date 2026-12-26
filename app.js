@@ -1155,7 +1155,7 @@ function renderFailureBook(book) {
 // Learning & Improvement (Archit 2026-12-25): sums only, no model. Builds: Finance_Repo studio/learning-board.json (engine/learning_board.py, one
 // row per IST day, written after every build). Findings: learnings/index.json on the `learnings` branch, read here and never written; its texts
 // come from the other account, so they are escaped, and a pull request is linked by its number only. A record that can't be read says so, never 0.
-const learnData = { board: null, index: null, history: null, dev: null };
+const learnData = { board: null, index: null, history: null, dev: null, milestone: null };
 const indianDay = at => new Date(Number(at) + analyticsOffset).toISOString().slice(0, 10);
 const SETTLED = new Set(['CLOSED', 'REJECTED', 'WITHDRAWN']);
 const FIND_STATUS = { SUBMITTED: 'Submitted', REVIEWED: 'Reviewed', ACCEPTED: 'Accepted', ADAPTED: 'Adapted', DEFERRED: 'Deferred', REJECTED: 'Rejected',
@@ -1265,14 +1265,59 @@ function renderFindings() {
     + ((learnData.index.assignments || []).some(a => ['ASSIGNED', 'DELIVERED'].includes(a.status) && !String(a.area || '').startsWith('handoff-test'))
       ? `<p class="hint">Given to Account 2: ${learnData.index.assignments.filter(a => ['ASSIGNED', 'DELIVERED'].includes(a.status) && !String(a.area || '').startsWith('handoff-test')).map(a => esc(`${a.title} (${a.status.toLowerCase()})`)).join(' · ')}</p>` : '');
 }
+// The five-post milestone (Archit 2026-12-26): studio/benchmarks/milestone.json is the scorecard's own verdict, printed as it stands and never counted again here
+const STORY_STATE = { certified: 'Certified', 'needs-repair': 'Needs repair', failed: 'Failed', building: 'Building', queued: 'Queued' };
+function milestoneBlock(m) {
+  if (!m?.now || !m.targets) return '<h3>Five-post milestone</h3><p class="hint">No record yet. It appears after the scorecard\'s first count.</p>';
+  const n = m.now, t = m.targets, started = (m.stories || []).filter(s => s.state !== 'queued');
+  const all = m.all;
+  const cell = (v, show, met) => `<td${v != null && !met(v) ? ' class="over"' : ''}><b>${v == null ? '—' : esc(show(v))}</b></td>`;
+  const row = (name, key, show, limit, met) => `<tr><th scope="row">${esc(name)}<small>target ${esc(limit)}</small></th>${cell(n[key], show, met)}${all ? cell(all[key], show, met) : ''}</tr>`;
+  const story = s => `<tr><th scope="row">${esc(s.title || s.slug)}<small>${esc(STORY_STATE[s.state] || s.state || '')}${s.why ? ' · ' + esc(s.why) : ''}</small></th><td>${esc(s.attempts ?? '—')}</td><td>${s.tokens == null ? '—' : tokenLabel(s.tokens)}</td><td>${s.usd == null ? '—' : learnDollars(s.usd)}</td><td>${esc(s.reader ?? '—')}</td></tr>`;
+  return `<h3>Five-post milestone</h3><p><b>${esc(n.in_a_row ?? 0)} of ${esc(t.posts)}</b> certified in a row${n.passed ? '. Milestone reached.' : '.'}</p>
+    <table class="learnTable" id="learnGoal"><thead><tr><td></td><th scope="col">This run</th>${all ? '<th scope="col">All since start</th>' : ''}</tr></thead><tbody>
+    ${row('Tokens per certified post', 'tokens_per_post', tokenLabel, 'at most ' + tokenLabel(t.tokens), v => v <= t.tokens)}
+    ${row('Attempts', 'attempts', String, `at most ${t.attempts} over ${t.posts} posts`, v => v <= t.attempts)}
+    ${row('Spend per certified post', 'usd_per_post', learnDollars, 'at most ' + learnDollars(t.usd), v => v <= t.usd)}
+    ${row('Lowest reader score', 'reader_lowest', String, `at least ${t.reader} of 5`, v => v >= t.reader)}
+    ${row('Unnecessary repeat purchases', 'repeats', String, String(t.repeats), v => v <= t.repeats)}</tbody></table>
+    ${started.length ? `<details class="analytics-help" id="learnStories"${$('learnStories')?.open ? ' open' : ''}><summary>Every story since the start (${started.length})</summary><table class="learnTable"><thead><tr><td></td><th scope="col">Tries</th><th scope="col">Tokens</th><th scope="col">Spend</th><th scope="col">Reader</th></tr></thead><tbody>${started.map(story).join('')}</tbody></table></details>` : ''}
+    <p class="hint">${m.opening_story ? '' : 'The first story is not chosen yet. '}This run is the latest certified posts in a row, with their failed attempts.${m.opened ? ` Counting since ${esc(ist(m.opened))}.` : ''}${m.at ? ` Updated ${esc(ist(m.at))}.` : ''}</p>`;
+}
+// Before and after: the same day rows over three spans. The first is fixed, the week before code took over steering a build.
+const AGENT_WEEK = ['2026-12-15', '2026-12-22'].map(d => Date.parse(d + 'T00:00:00+05:30'));
+const per = (top, show) => ({ of: s => s.completed && s[top] != null ? s[top] / s.completed : null, show });
+const CHANGE_ROWS = [
+  ['Carousels completed', { of: s => s.completed || 0, show: String }, 'finished with every check passed'],
+  ['Tokens per completed carousel', per('done_tokens', n => shortCount.format(n)), 'its own failed builds included'],
+  ['All tokens per completed carousel', per('tokens', n => shortCount.format(n)), 'unfinished posts included'],
+  ['All spend per completed carousel', per('usd', learnDollars), 'unfinished posts included'],
+  ['Builds per completed carousel', per('done_builds', n => n.toFixed(1)), 'its own failed builds included'],
+  ['Right first time', ratio('first_try', 'settled'), 'whole carousels'],
+  ['Steps right on the first answer', ratio('steps_first', 'steps'), 'recorded since 22 December'],
+];
+function changeTable(now = Date.now()) {
+  if (!learnData.board) return '';
+  const end = analyticsPeriod(0, now)[1], day = analyticsDay, spans = [AGENT_WEEK, [Math.max(end - 6 * day, AGENT_WEEK[1]), end - 3 * day], [end - 3 * day, end]];
+  const date = at => new Date(at + analyticsOffset).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), label = ([a, b]) => `${date(a)} to ${date(b - day)}`;
+  const sums = spans.map(w => learnSum(learnData.board, w));
+  const h = learnData.history, marks = Object.entries(learnData.board.recovery || {}).map(([d, r]) => [d, r]);
+  if (h?.original && h.at) marks.push([indianDay(Date.parse(h.at)), { cleared: h.original.cleared || 0, failed: h.builds_failed }]);
+  const level = ([, to]) => marks.filter(([d]) => Date.parse(d + 'T00:00:00+05:30') < to).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).at(-1)?.[1];
+  const cell = (n, show, note) => `<td>${n == null ? '—' : `<b>${esc(show(n))}</b>`}${note ? `<small>${esc(note)}</small>` : ''}</td>`;
+  return `<h3>Before and after</h3><table class="learnTable" id="learnChange"><thead><tr><td></td>${spans.map(w => `<th scope="col">${esc(label(w))}</th>`).join('')}</tr></thead><tbody>
+    ${CHANGE_ROWS.map(([name, r, hint]) => `<tr><th scope="row"><span>${esc(name)}</span><small>${esc(hint)}</small></th>${sums.map(s => cell(r.of(s), r.show, r.note?.(s))).join('')}</tr>`).join('')}
+    <tr><th scope="row"><span>Past failures recovered so far</span><small>in a free replay</small></th>${spans.map(level).map(r => cell(r?.cleared, String, r ? `of ${r.failed}` : '')).join('')}</tr></tbody></table>`;
+}
 function renderLearning() {
   $('learnCard').classList.toggle('hide', !learnData.board && !learnData.index);
   const win = learnWindows(), critical = criticalOf(findingsOf(learnData.index)), h = learnData.history, b = learnData.board;
   const open = $('learnHow')?.open;
   $('learnBoard').innerHTML = `${learnData.index ? `<p${critical.length ? ' class="over"' : ''}><b>${critical.length ? `${critical.length} critical ${critical.length === 1 ? 'issue' : 'issues'} open` : 'No critical issue open'}</b></p>` : ''}
-    ${learnSummary(win)}${learnTable(win)}${devLine(learnData.dev)}
+    ${learnSummary(win)}${milestoneBlock(learnData.milestone)}${changeTable()}<h3>Day by day</h3>${learnTable(win)}${devLine(learnData.dev)}
     <details class="analytics-help" id="learnHow"${open ? ' open' : ''}><summary>How these are counted</summary><ul>
       <li>Days are Indian days. Lifetime starts ${b?.since ? esc(dmy(b.since + 'T12:00:00+05:30')) : 'with the first record'}, when usage was first recorded. Test posts are included. Under 7 days: the seven days before, and one bar per day.</li>
+      <li>Before and after: until 21 December agents steered every build. From 22 December code did, so most of the drop in tokens after the first column comes from that change.</li>
       <li>Completed means finished with every check passed. A post that ended needing repair is not completed. Its tokens and spend include all its failed builds.</li>
       <li>Right first time: finished clean with no failed build before, out of the posts started in that period that have ended or failed once.</li>
       <li>Before 22 December an agent steered each build, which made token totals far larger, and reviews and refused answers were not recorded.${b ? ` ${learnSum(b, win.life).unread || 0} builds have a meter that nobody read, so their totals are a minimum.` : ''}</li>
@@ -1296,7 +1341,7 @@ async function loadAnalytics(quiet) {
   if (quiet !== true) $('analyticsSummary').innerHTML = '<div class="empty">Loading…</div>';
   try {
     const [from, to] = analyticsPeriod(0);
-    const [ledger, monthly, running, goal, dev, failures, board, findings] = await Promise.all([
+    const [ledger, monthly, running, goal, dev, failures, board, findings, milestone] = await Promise.all([
       usageFile('studio/carousel-usage.json').catch(error => { if (error.status === 404) return {}; throw error; }),
       monthlyAnalytics(from - 7 * analyticsDay, to),
       liveAnalyticsRuns(),
@@ -1304,13 +1349,14 @@ async function loadAnalytics(quiet) {
       usageFile('studio/dev-usage.json').catch(() => null),
       usageFile('studio/benchmarks/history.json').catch(() => null),
       usageFile('studio/learning-board.json').catch(() => null),
-      loadLearnings().catch(() => null)
+      loadLearnings().catch(() => null),
+      usageFile('studio/benchmarks/milestone.json').catch(() => null)
     ]);
     if (serial !== analyticsLoad) return;
     const finished = { ...ledger.runs, ...monthly };
     analyticsRuns = [...Object.values(finished), ...running.filter(run => !Object.hasOwn(finished, run.id))];
     renderAnalytics();
-    Object.assign(learnData, { board, index: findings, history: failures, dev });
+    Object.assign(learnData, { board, index: findings, history: failures, dev, milestone });
     try { renderLearning() } catch { $('learnCard').classList.add('hide') }
     try { renderTokenGoal(goal) } catch { $('tokenGoal').classList.add('hide') }
     try { renderFailureBook(failures) } catch { $('failureBook').classList.add('hide') }

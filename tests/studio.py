@@ -30,6 +30,7 @@ files = {
     "studio/dev-usage.json": json.loads((ROOT / "tests/dev-usage.json").read_text()),
     "studio/benchmarks/history.json": json.loads((ROOT / "tests/history.json").read_text()),
     "studio/learning-board.json": json.loads((ROOT / "tests/learning-board.json").read_text()),
+    "studio/benchmarks/milestone.json": json.loads((ROOT / "tests/milestone.json").read_text()),
     "learnings/index.json": json.loads((ROOT / "tests/learnings.json").read_text()),
     "live.json": {"updated": OLD, "runs": []},
 }
@@ -149,7 +150,7 @@ with sync_playwright() as pw:
     assert "0 of 5" in goal.inner_text() and "610.75K" in goal.inner_text()
     learn = page.locator("#learnCard")
     def cells(name):
-        return [" ".join(x.split()) for x in learn.locator("#learnBoard tbody tr").filter(has=page.get_by_text(name, exact=True)).locator("td").all_inner_texts()]
+        return [" ".join(x.split()) for x in learn.locator("#learnBoard > .learnTable:not(#learnChange, #learnGoal) tbody tr").filter(has=page.get_by_text(name, exact=True)).locator("td").all_inner_texts()]
     # the clock stands at 15 December, 00:02 IST: that day's row is today, the 14th yesterday, 9-15 the week, 2-8 the one before
     assert cells("Carousels started") == ["2", "3", "5 was 4", "10"], cells("Carousels started")
     assert cells("Carousels completed") == ["1", "0 1 need repair", "1 1 need repair was 2", "4 1 need repair"], cells("Carousels completed")
@@ -161,6 +162,15 @@ with sync_playwright() as pw:
     assert cells("Whole failed posts now finishing") == ["1", "—", "—", "1 of 2"], cells("Whole failed posts now finishing")
     assert cells("Findings submitted") == ["1", "2", "3", "3"] and cells("Adapted") == ["1", "0", "1", "1"]        # the handoff test is left out
     assert cells("Fixes verified by Account 2") == ["0", "1", "1", "1"]
+    def side(table, name):
+        return [" ".join(x.split()) for x in learn.locator(f"{table} tbody tr").filter(has_text=name).locator("td").all_inner_texts()]
+    assert "1 of 5 certified in a row" in learn.inner_text()                # the scorecard's own verdict and figures, failed stories beside them
+    assert side("#learnGoal", "Attempts") == ["2", "8"] and learn.locator("#learnGoal td.over").count() == 6, learn.locator("#learnGoal").inner_text()
+    assert learn.locator("#learnStories tbody tr").count() == 2 and not learn.locator("#learnStories img").count()          # queued is not counted yet
+    # the clock stands at 15 December: 13-15 is the last span, and the same rows give it
+    assert side("#learnChange", "All tokens per completed carousel")[-1] == "420K", side("#learnChange", "All tokens per completed carousel")
+    assert side("#learnChange", "Builds per completed carousel")[-1] == "3.0" and side("#learnChange", "Steps right on the first answer")[-1] == "75% 6 of 8"
+    assert side("#learnChange", "Past failures recovered so far")[-1] == "3 of 2"
     text = learn.inner_text()
     assert "1 critical issue open" in text and "1 carousel completed of 2 started" in text
     assert "1.50K" in text or "1.5K" in text                             # our own sessions: 1,500 in all, 500 since the reading before
