@@ -2418,7 +2418,7 @@ function drawTrials() {
         <span class="scnt" data-cnt="${id}">1 / ${n}</span><button class="snav prev" type="button" data-snav="${id}:-1" aria-label="Previous slide" disabled>‹</button><button class="snav next" type="button" data-snav="${id}:1" aria-label="Next slide">›</button></div>
       <div class="dots" data-dots="${id}">${t.slides.map((_, k) => `<button type="button" class="${k ? '' : 'on'}" data-sgo="${id}:${k}" aria-label="Slide ${k + 1}"></button>`).join('')}</div>
       <div class="body"><div class="note" style="font-size:15px">${esc(t.title)}</div>
-        <div class="tagrow" style="margin-top:2px"><span class="tag">Experiment</span><span class="tag"><b class="${t.certified ? 'ok' : 'bad'}">${t.certified ? 'Certified by the engine' : 'Not certified'}</b></span></div>
+        <div class="tagrow" style="margin-top:2px"><span class="tag">${esc(t.kind || 'Experiment')}</span><span class="tag"><b class="${t.certified ? 'ok' : 'bad'}">${t.certified ? 'Certified by the engine' : 'Not certified'}</b></span></div>
         <div class="meta"><span>${esc(t.when)} · ${esc(t.subject)}</span></div>
         <div class="id" style="margin-top:8px;word-break:normal">${esc(t.certification)}</div>
         <div class="id" style="margin-top:6px;word-break:normal"><b>Editorial view:</b> ${esc(t.editorial)}</div>

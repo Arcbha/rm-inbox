@@ -71,13 +71,14 @@ with sync_playwright() as pw:
         for d in card.locator("details").all():
             d.locator("summary").click()
         page.wait_for_function("s => [...document.querySelectorAll(`[data-trial='${s}'] img`)].every(e => e.complete && e.naturalWidth > 0)", arg=t["slug"])
-        assert card.locator(".refs img").count() == 6 and f'{t["cost"]["tokens"]:,}'.replace(",", "") in card.inner_text().replace(",", "")
+        assert (t.get("kind") or "Experiment") in card.inner_text() and card.locator(".refs img").count() == len(t["references"]) and f'{t["cost"]["tokens"]:,}'.replace(",", "") in card.inner_text().replace(",", "")
         assert card.locator("[data-pdel],[data-share],[data-save],[data-cuse],[data-rsend]").count() == 0      # nothing here publishes, shares, deletes or builds
         if t["slides"][0]["type"] == "video":
             card.locator("[data-tplay]").click()
             card.locator(".sl video").wait_for()
-        card.locator("[data-tfilm]").click()
-        page.wait_for_function("s => document.querySelector(`[data-trial='${s}'] .film video`)?.src.startsWith('blob:')", arg=t["slug"])
+        if t.get("film"):
+            card.locator("[data-tfilm]").click()
+            page.wait_for_function("s => document.querySelector(`[data-trial='${s}'] .film video`)?.src.startsWith('blob:')", arg=t["slug"])
         if os.getenv("SHOTS"):
             card.screenshot(path=shots / f"trial-{i + 1}-open.png")
     for width in (320, 768, 1280, 390):
