@@ -1,0 +1,97 @@
+"""Studio → Trials, against a mocked GitHub at 390 px. FINANCE_REPO: a checkout of Finance_Repo that holds studio/creative-trials. SHOTS: folder for screenshots."""
+import base64
+import json
+import os
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+from playwright.sync_api import sync_playwright
+
+ROOT, REPO = Path(__file__).resolve().parents[1], Path(os.environ["FINANCE_REPO"])
+trials = json.loads((REPO / "studio/creative-trials/index.json").read_text())["trials"]
+ratings, trees, seen = {}, [], []
+
+
+def mock(route):
+    req, url = route.request, urlparse(route.request.url)
+    if url.hostname == "app.test":
+        p = ROOT / (url.path.strip("/") or "index.html")
+        return route.fulfill(path=p) if p.is_file() else route.abort()
+    if url.hostname != "api.github.com":
+        return route.abort()
+    if url.path.endswith("/git/blobs"):
+        ratings["sent"] = json.loads(base64.b64decode(req.post_data_json["content"]))
+        return route.fulfill(json={"sha": "b"})
+    if url.path.endswith("/git/ref/heads/main"):
+        return route.fulfill(json={"object": {"sha": "head"}})
+    if url.path.endswith("/git/commits/head"):
+        return route.fulfill(json={"tree": {"sha": "t"}})
+    if url.path.endswith("/git/trees") and req.method == "POST":
+        trees.append([x["path"] for x in req.post_data_json["tree"]])
+        return route.fulfill(json={"sha": "t2"})
+    if url.path.endswith(("/git/commits", "/git/refs/heads/main")):
+        return route.fulfill(json={"sha": "c"})
+    if url.path == "/user":
+        return route.fulfill(json={"login": "tester"})
+    key = unquote(url.path.split("/contents/")[-1])
+    if key.startswith(("studio/creative-trials/", "bookmarks/")) and (REPO / key).is_file():
+        seen.append(key)
+        data = (REPO / key).read_bytes()
+        return route.fulfill(body=data) if "raw" in req.headers["accept"] else route.fulfill(json={"content": base64.b64encode(data).decode()})
+    return route.fulfill(status=404, json={"message": "Missing mock"})
+
+
+with sync_playwright() as pw:
+    b = pw.chromium.launch(executable_path=os.getenv("STUDIO_CHROME") or None)
+    page = b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2, service_workers="block")
+    page.set_default_timeout(8000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/*", mock)
+    page.add_init_script("localStorage.setItem('rm.token','test')")
+    page.goto("https://app.test/")
+    page.evaluate("document.querySelector('[data-tab=\"studio\"], [data-go=\"studio\"]')?.click()")
+    page.locator('[data-seg="studio"] [data-s="trials"]').click()
+    page.locator(".trial").first.wait_for()
+    assert page.locator(".trial").count() == len(trials) and page.locator("#trialCount").inner_text() == str(len(trials))
+    shots = Path(os.getenv("SHOTS", ""))
+    for i, t in enumerate(trials):
+        card = page.locator(f'[data-trial="{t["slug"]}"]')
+        card.scroll_into_view_if_needed()
+        assert t["title"] in card.inner_text() and ("Not certified" in card.inner_text()) == (not t["certified"])
+        page.wait_for_function("s => [...document.querySelectorAll(`[data-trial='${s}'] .sl`)].every(e => e.style.backgroundImage)", arg=t["slug"])
+        assert card.locator(".sl").count() == len(t["slides"]) == 8
+        card.locator('[data-snav$=":1"]').click()
+        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent === '2 / 8'", arg=i)
+        card.locator(f'[data-sgo="t{i}:0"]').click()
+        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent === '1 / 8'", arg=i)
+        if os.getenv("SHOTS"):
+            page.evaluate("s => document.querySelector(`[data-trial='${s}']`).scrollIntoView()", t["slug"])
+            page.screenshot(path=shots / f"trial-{i + 1}.png")
+        for d in card.locator("details").all():
+            d.locator("summary").click()
+        page.wait_for_function("s => [...document.querySelectorAll(`[data-trial='${s}'] img`)].every(e => e.complete && e.naturalWidth > 0)", arg=t["slug"])
+        assert card.locator(".refs img").count() == 6 and f'{t["cost"]["tokens"]:,}'.replace(",", "") in card.inner_text().replace(",", "")
+        assert card.locator("[data-pdel],[data-share],[data-save],[data-cuse],[data-rsend]").count() == 0      # nothing here publishes, shares, deletes or builds
+        if t["slides"][0]["type"] == "video":
+            card.locator("[data-tplay]").click()
+            card.locator(".sl video").wait_for()
+        card.locator("[data-tfilm]").click()
+        page.wait_for_function("s => document.querySelector(`[data-trial='${s}'] .film video`)?.src.startsWith('blob:')", arg=t["slug"])
+        if os.getenv("SHOTS"):
+            card.screenshot(path=shots / f"trial-{i + 1}-open.png")
+    for width in (320, 768, 1280, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+    first = page.locator(".trial").first
+    first.locator('[data-trv="fine"]').click()
+    first.locator("textarea").fill("Good idea, weak slide 4")
+    first.locator("[data-trsend]").click()
+    first.get_by_text("Saved with the trial.").wait_for()
+    slug = trials[0]["slug"]
+    assert trees == [[f"studio/creative-trials/ratings/{slug}.json"]] and ratings["sent"]["verdict"] == "fine" and ratings["sent"]["slug"] == slug
+    assert "You rated it Fine: Good idea, weak slide 4" in first.inner_text()
+    page.evaluate("cars = []; drawCarousels()")                       # the feed's own list knows nothing of them
+    assert page.locator("#carGrid .car").count() == 0 and not errors, errors
+    b.close()
+print("trials: ok")

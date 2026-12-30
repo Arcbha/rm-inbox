@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = 'https://api.github.com';
-const APP_VERSION = '2026-12-24b';   // shown in More's footer: which build the phone is running
+const APP_VERSION = '2026-12-30a';   // shown in More's footer: which build the phone is running
 const K = { tok: 'rm.token', repo: 'rm.repo', branch: 'rm.branch', tab: 'rm.tab' };
 const MAX_VIDEO = 90 * 1024 * 1024, MAX_SIDE = 2000, JPEG_Q = 0.85;
 
@@ -1510,6 +1510,7 @@ function showSub(g, s) {
   if (s === 'palettes') loadPal();
   if (s === 'voice') loadVoice();
   if (s === 'posts') loadReels();
+  if (s === 'trials') loadTrials();
   if (s === 'analytics') loadAnalytics();
   if (s === 'notes') loadNotes();
   if (s === 'library') loadLibrary();
@@ -2277,7 +2278,7 @@ function stripSync(sp) {
 function stripGo(sp, i) { i = Math.max(0, Math.min(sp.children.length - 1, i)); sp.scrollTo({ left: i * sp.clientWidth, behavior: 'smooth' }) }
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-snav]'), d = e.target.closest('[data-sgo]'); if (!a && !d) return;
-  const [ci, k] = (a ? a.dataset.snav : d.dataset.sgo).split(':').map(Number), sp = document.querySelector(`.car .strip[data-car="${ci}"]`); if (!sp) return;
+  const [ci, to] = (a ? a.dataset.snav : d.dataset.sgo).split(':'), k = +to, sp = document.querySelector(`.car .strip[data-car="${ci}"]`); if (!sp) return;
   stripGo(sp, a ? stripAt(sp) + k : k);
 });
 function lbAt() { const s = $('lbStrip'); return Math.max(0, Math.min(s.children.length - 1, Math.round(s.scrollLeft / (s.clientWidth || 1)))) }
@@ -2384,6 +2385,77 @@ function drawCarousels() {
   });
   document.querySelectorAll('[data-share]').forEach(b => b.onclick = () => shareCarousel(+b.dataset.share, b));
 }
+// ---------- Creative trials (Archit 2026-12-30) ----------
+// Finished experiments, kept apart from the feed: studio/creative-trials/index.json + assets, written by engine/creative_trials.py in
+// Finance_Repo (contract: studio/schedule/README.md § Creative trials). No publish, share, schedule, fix or delete control here, nothing in Analytics,
+// and a rating is one small file of its own (studio/creative-trials/ratings/<slug>.json): never a build request, never the studio's /rate.
+let trials = [], trialPics = {}, trialPick = {};
+const TRIALS = 'studio/creative-trials/';
+const trialAt = p => p.startsWith('bookmarks/') ? p : TRIALS + p;      // a saved artwork is shown from the shelf, never copied
+const timg = (p, alt, cls = '') => p ? `<img data-tsrc="${esc(p)}" alt="${esc(alt)}" loading="lazy"${cls ? ` class="${cls}"` : ''}>` : '';
+async function loadTrials() {
+  $('trialCount').textContent = '';
+  try { trials = JSON.parse(await fileText(TRIALS + 'index.json')).trials || [] }
+  catch (e) { trials = []; $('trialGrid').innerHTML = ''; return msg('trialMsg', e.status === 404 ? 'info' : 'err', e.status === 404 ? 'No creative trials yet.' : esc(e.message)) }
+  $('trialMsg').className = 'msg';
+  const got = await Promise.all(trials.map(t => fileText(`${TRIALS}ratings/${t.slug}.json`).then(JSON.parse).catch(() => null)));
+  trials.forEach((t, i) => t.rating = got[i]);
+  drawTrials();
+}
+const trialRate = (t, i) => `<div class="rate" role="group" aria-label="Rate this trial">${RATE.map(([v, ic, w]) =>
+  `<button type="button" class="${(t.rating || {}).verdict === v ? 'on' : ''}" aria-pressed="${(t.rating || {}).verdict === v}" data-trv="${v}" data-tri="${i}"><span class="ic" aria-hidden="true">${ic}</span>${w}</button>`).join('')}</div>
+  <div class="rwhy hide" id="trWhy${i}"><textarea id="trText${i}" placeholder="Why? (optional)">${esc((t.rating || {}).why || '')}</textarea>
+  <div class="acts"><button class="btn primary small" type="button" data-trsend="${i}" style="flex:1">Save</button><button class="btn ghost small" type="button" data-trcancel="${i}">Cancel</button></div></div>
+  <div class="hint" id="trSaid${i}">${t.rating ? `You rated it ${esc((RATE.find(r => r[0] === t.rating.verdict) || [])[2] || '')}${t.rating.why ? `: ${esc(t.rating.why)}` : ''}` : ''}</div>`;
+const trialCost = c => { const over = (v, cap) => cap && v > cap ? ` (target ${typeof cap === 'number' && cap < 10 ? '$' + cap.toFixed(2) : cap.toLocaleString('en-IN')})` : '';
+  return `<dl class="facts"><dt>Tokens</dt><dd>${c.tokens.toLocaleString('en-IN')}${over(c.tokens, c.target_tokens)}</dd><dt>Bought</dt><dd>$${c.usd.toFixed(3)}${over(c.usd, c.target_usd)}</dd><dt>Starts</dt><dd>${c.runs}</dd></dl>
+    ${(c.attempts || []).length ? `<ul>${c.attempts.map(a => `<li>${esc(a.at)}: ${esc(a.ended)} · ${a.tokens.toLocaleString('en-IN')} tokens · $${a.usd.toFixed(3)}</li>`).join('')}</ul>` : ''}` };
+function drawTrials() {
+  $('trialCount').textContent = trials.length || '';
+  $('trialGrid').innerHTML = trials.map((t, i) => { const id = 't' + i, n = t.slides.length;
+    return `<div class="ref car trial" data-trial="${esc(t.slug)}">
+      <div class="cw"><div class="strip" data-car="${id}" tabindex="0" aria-label="Slides of ${esc(t.title)}">${t.slides.map((s, k) => `<div class="sl" data-tbg="${esc(s.type === 'video' ? s.poster : s.src)}">${s.type === 'video' ? `<span class="vtag">VIDEO</span><button class="play" type="button" data-tplay="${esc(s.src)}" aria-label="Play the moving cover">▶</button>` : ''}</div>`).join('')}</div>
+        <span class="scnt" data-cnt="${id}">1 / ${n}</span><button class="snav prev" type="button" data-snav="${id}:-1" aria-label="Previous slide" disabled>‹</button><button class="snav next" type="button" data-snav="${id}:1" aria-label="Next slide">›</button></div>
+      <div class="dots" data-dots="${id}">${t.slides.map((_, k) => `<button type="button" class="${k ? '' : 'on'}" data-sgo="${id}:${k}" aria-label="Slide ${k + 1}"></button>`).join('')}</div>
+      <div class="body"><div class="note" style="font-size:15px">${esc(t.title)}</div>
+        <div class="tagrow" style="margin-top:2px"><span class="tag">Experiment</span><span class="tag"><b class="${t.certified ? 'ok' : 'bad'}">${t.certified ? 'Certified by the engine' : 'Not certified'}</b></span></div>
+        <div class="meta"><span>${esc(t.when)} · ${esc(t.subject)}</span></div>
+        <div class="id" style="margin-top:8px;word-break:normal">${esc(t.certification)}</div>
+        <div class="id" style="margin-top:6px;word-break:normal"><b>Editorial view:</b> ${esc(t.editorial)}</div>
+        ${trialRate(t, i)}<div class="msg" id="trMsg${i}"></div>
+        <details data-tmore><summary>Instagram grid size</summary>${timg(t.grid, 'The slides at the size of an Instagram grid', 'gridpic')}</details>
+        <details data-tmore><summary>Both covers</summary><div class="two">${t.covers.map(c => `<figure>${timg(c.src, c.idea)}<figcaption><b>${c.chosen ? 'Used' : 'Not used'}</b> · ${esc(c.idea)}</figcaption></figure>`).join('')}</div>
+          ${t.film ? `<h4>${t.film.used ? 'Moving cover' : 'Clip that was refused'}</h4><div class="film" data-film="${esc(t.film.src)}"><button class="btn ghost small" type="button" data-tfilm>▶ Play</button></div><figcaption class="hint">${esc(t.film.note)}</figcaption>` : ''}</details>
+        <details data-tmore><summary>Corrected pictures${t.corrections.length ? ` (${t.corrections.length})` : ''}</summary>${t.corrections.map(c => `<figure>${timg(c.src, `Slide ${c.slide}, first and corrected`, 'wide')}<figcaption><b>Slide ${c.slide}, first and corrected.</b> ${esc(c.why)}</figcaption></figure>`).join('') || '<div class="hint">No picture was corrected.</div>'}</details>
+        <details data-tmore><summary>Saved artwork offered, and what it did</summary><p class="hint">${esc(t.influence)}</p><div class="refs">${t.references.map(r => `<figure>${timg(r.src, 'Saved artwork')}<figcaption><b>${esc(r.verdict)}</b>${r.what ? ` · ${esc(r.what)}` : ''}</figcaption></figure>`).join('')}</div></details>
+        <details data-tmore><summary>Cost, tokens and attempts</summary>${trialCost(t.cost)}</details>
+      </div></div>` }).join('');
+  const pic = (p, type = 'image/jpeg') => trialPics[p] = trialPics[p] || rawFile(trialAt(p), p.endsWith('.png') ? 'image/png' : type).then(b => URL.createObjectURL(b)).catch(e => { delete trialPics[p]; throw e });
+  document.querySelectorAll('[data-tbg]').forEach(el => pic(el.dataset.tbg).then(u => el.style.backgroundImage = `url(${u})`).catch(() => {}));
+  document.querySelectorAll('#trialGrid details').forEach(d => d.ontoggle = () => d.open && d.querySelectorAll('img[data-tsrc]:not([src])').forEach(im =>
+    pic(im.dataset.tsrc).then(u => im.src = u).catch(() => im.insertAdjacentHTML('afterend', '<span class="hint">Picture not found.</span>'))));
+  const film = async (btn, path, put) => { const was = btn.textContent; btn.textContent = '…'; btn.disabled = true;
+    try { const v = document.createElement('video'); v.src = await pic(path, 'video/mp4'); v.controls = v.loop = v.muted = v.playsInline = true; v.setAttribute('playsinline', ''); put(v); btn.remove(); v.play().catch(() => {}) }
+    catch (e) { btn.textContent = was; btn.disabled = false; msg('trialMsg', 'err', esc(e.message)) } };
+  document.querySelectorAll('[data-tplay]').forEach(b => b.onclick = ev => { ev.stopPropagation(); film(b, b.dataset.tplay, v => b.parentElement.appendChild(v)) });
+  document.querySelectorAll('[data-tfilm]').forEach(b => b.onclick = () => film(b, b.parentElement.dataset.film, v => b.parentElement.appendChild(v)));
+  document.querySelectorAll('#trialGrid .strip').forEach(sp => sp.onscroll = () => stripSync(sp));
+}
+document.addEventListener('click', async e => {
+  const rv = e.target.closest('[data-trv]'), rs = e.target.closest('[data-trsend]'), rc = e.target.closest('[data-trcancel]'); if (!rv && !rs && !rc) return;
+  const i = +(rv ? rv.dataset.tri : rs ? rs.dataset.trsend : rc.dataset.trcancel), t = trials[i];
+  const mark = v => document.querySelectorAll(`[data-tri="${i}"]`).forEach(b => { b.classList.toggle('on', b.dataset.trv === v); b.setAttribute('aria-pressed', String(b.dataset.trv === v)) });
+  if (rv) { trialPick[i] = rv.dataset.trv; mark(trialPick[i]); $('trWhy' + i).classList.remove('hide'); return }
+  if (rc) { mark((t.rating || {}).verdict); $('trWhy' + i).classList.add('hide'); return }
+  rs.disabled = true;
+  const said = { slug: t.slug, verdict: trialPick[i], why: $('trText' + i).value.trim(), at: new Date().toISOString() };
+  try {
+    await commitFiles([{ path: `${TRIALS}ratings/${t.slug}.json`, b64: b64utf8(JSON.stringify(said, null, 2) + '\n') }], `rm-inbox: creative trial ${t.slug} rated ${said.verdict}`);
+    t.rating = said; $('trWhy' + i).classList.add('hide');
+    $('trSaid' + i).textContent = `You rated it ${(RATE.find(r => r[0] === said.verdict) || [])[2]}${said.why ? `: ${said.why}` : ''}`; msg('trMsg' + i, 'ok', 'Saved with the trial.');
+  } catch (err) { msg('trMsg' + i, 'err', esc(err.message)) }
+  rs.disabled = false;
+});
 // full-size slides → the phone's share sheet (Instagram → Feed, or Save to Photos/Files); downloads where sharing files isn't supported.
 // Two taps, by design: Chrome only allows navigator.share() inside the tap that asked for it, and fetching 6 slides from GitHub
 // takes longer than that window ("Must be handling a user gesture"). Tap 1 fetches the slides; tap 2 opens the sheet instantly
