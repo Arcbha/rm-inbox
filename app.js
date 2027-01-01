@@ -2410,6 +2410,20 @@ const trialRate = (t, i) => `<div class="rate" role="group" aria-label="Rate thi
 const trialCost = c => { const over = (v, cap) => cap && v > cap ? ` (target ${typeof cap === 'number' && cap < 10 ? '$' + cap.toFixed(2) : cap.toLocaleString('en-IN')})` : '';
   return `<dl class="facts"><dt>Tokens</dt><dd>${c.tokens.toLocaleString('en-IN')}${over(c.tokens, c.target_tokens)}</dd><dt>Bought</dt><dd>$${c.usd.toFixed(3)}${over(c.usd, c.target_usd)}</dd><dt>Starts</dt><dd>${c.runs}</dd></dl>
     ${(c.attempts || []).length ? `<ul>${c.attempts.map(a => `<li>${esc(a.at)}: ${esc(a.ended)} · ${a.tokens.toLocaleString('en-IN')} tokens · $${a.usd.toFixed(3)}</li>`).join('')}</ul>` : ''}` };
+// Two scorecards, words and pictures apart (Archit 2027-01-01): never one number; each mark names the slides it was read from, "unknown" is said as such
+const MARK = { good: 'Good', partial: 'Partly', weak: 'Weak', hold: 'Hold', unknown: 'Not known' };
+const trialCard = (name, c) => {                     // one broken card says so and takes nothing else with it
+  const rows = (c && Array.isArray(c.rows) ? c.rows : []).filter(r => r && typeof r === 'object' && r.what), n = k => rows.filter(r => r.mark === k).length;
+  if (!rows.length) return `<div class="reader" data-tscore="${name}"><b>${name}:</b> no whole scorecard.</div>`;
+  const on = r => Array.isArray(r.slides) ? r.slides.filter(Number.isInteger) : [];
+  return `<details data-tscore="${name}"><summary>${name} <span class="tally">${['good', 'partial', 'weak', 'hold', 'unknown'].filter(n).map(k => `<i class="mk ${k}">${n(k)} ${MARK[k].toLowerCase()}</i>`).join('')}</span></summary>
+    <p class="hint">${esc([c.about, c.by].filter(x => typeof x === 'string' && x).join('. '))}</p><ul class="marks">${rows.map(r => `<li><i class="mk ${MARK[r.mark] ? esc(r.mark) : 'unknown'}">${MARK[r.mark] || 'Not known'}</i><div><b>${esc(String(r.what))}</b>${on(r).length ? ` <span class="sub">slide${on(r).length > 1 ? 's' : ''} ${on(r).join(', ')}</span>` : ''}<br>${esc(typeof r.why === 'string' ? r.why : 'No reason given.')}</div></li>`).join('')}</ul></details>` };
+const trialReader = r => {                            // a score counts for these slides only when Finance_Repo proved it: version "this" and current true, the two together
+  if (!r || typeof r !== 'object') return '<div class="reader"><b>Fresh reader:</b> nothing recorded.</div>';
+  const ok = typeof r.score === 'number' && typeof r.of === 'number' && r.score >= 0 && r.score <= r.of, now = r.current === true && r.version === 'this';
+  return `<div class="reader"><b>Fresh reader:</b> ${ok ? `${r.score} of ${r.of}${now ? '' : r.version === 'earlier' ? ', for an earlier version' : ', version not proven'}. ` : ''}${esc(typeof r.note === 'string' ? r.note : '')}</div>` };
+const trialScores = s => s && typeof s === 'object' ? trialCard('Words', s.copy) + trialCard('Pictures', s.visual) + trialReader(s.reader)
+  : '<div class="reader"><b>Scorecards:</b> not made yet.</div>';
 function drawTrials() {
   $('trialCount').textContent = trials.length || '';
   $('trialGrid').innerHTML = trials.map((t, i) => { const id = 't' + i, n = t.slides.length;
@@ -2422,9 +2436,10 @@ function drawTrials() {
         <div class="meta"><span>${esc(t.when)} · ${esc(t.subject)}</span></div>
         <div class="id" style="margin-top:8px;word-break:normal">${esc(t.certification)}</div>
         <div class="id" style="margin-top:6px;word-break:normal"><b>Editorial view:</b> ${esc(t.editorial)}</div>
+        ${trialScores(t.scores)}
         ${trialRate(t, i)}<div class="msg" id="trMsg${i}"></div>
         <details data-tmore><summary>Instagram grid size</summary>${timg(t.grid, 'The slides at the size of an Instagram grid', 'gridpic')}</details>
-        <details data-tmore><summary>Both covers</summary><div class="two">${t.covers.map(c => `<figure>${timg(c.src, c.idea)}<figcaption><b>${c.chosen ? 'Used' : 'Not used'}</b> · ${esc(c.idea)}</figcaption></figure>`).join('')}</div>
+        <details data-tmore><summary>${t.covers.length ? 'Both covers' : 'Covers'}</summary>${t.covers.length ? '' : '<div class="hint">No cover was made for this one.</div>'}<div class="two">${t.covers.map(c => `<figure>${timg(c.src, c.idea)}<figcaption><b>${c.chosen ? 'Used' : 'Not used'}</b> · ${esc(c.idea)}</figcaption></figure>`).join('')}</div>
           ${t.film ? `<h4>${t.film.used ? 'Moving cover' : 'Clip that was refused'}</h4><div class="film" data-film="${esc(t.film.src)}"><button class="btn ghost small" type="button" data-tfilm>▶ Play</button></div><figcaption class="hint">${esc(t.film.note)}</figcaption>` : ''}</details>
         <details data-tmore><summary>Corrected pictures${t.corrections.length ? ` (${t.corrections.length})` : ''}</summary>${t.corrections.map(c => `<figure>${timg(c.src, `Slide ${c.slide}, first and corrected`, 'wide')}<figcaption><b>Slide ${c.slide}, first and corrected.</b> ${esc(c.why)}</figcaption></figure>`).join('') || '<div class="hint">No picture was corrected.</div>'}</details>
         <details data-tmore><summary>Saved artwork offered, and what it did</summary><p class="hint">${esc(t.influence)}</p><div class="refs">${t.references.map(r => `<figure>${timg(r.src, 'Saved artwork')}<figcaption><b>${esc(r.verdict)}</b>${r.what ? ` · ${esc(r.what)}` : ''}</figcaption></figure>`).join('')}</div></details>

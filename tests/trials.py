@@ -60,17 +60,27 @@ with sync_playwright() as pw:
         card.scroll_into_view_if_needed()
         assert t["title"] in card.inner_text() and ("Not certified" in card.inner_text()) == (not t["certified"])
         page.wait_for_function("s => [...document.querySelectorAll(`[data-trial='${s}'] .sl`)].every(e => e.style.backgroundImage)", arg=t["slug"])
-        assert card.locator(".sl").count() == len(t["slides"]) == 8
+        assert card.locator(".sl").count() == (n := len(t["slides"]))
         card.locator('[data-snav$=":1"]').click()
-        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent === '2 / 8'", arg=i)
+        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent.startsWith('2 / ')", arg=i)
         card.locator(f'[data-sgo="t{i}:0"]').click()
-        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent === '1 / 8'", arg=i)
+        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent.startsWith('1 / ')", arg=i)
         if os.getenv("SHOTS"):
             page.evaluate("s => document.querySelector(`[data-trial='${s}']`).scrollIntoView()", t["slug"])
             page.screenshot(path=shots / f"trial-{i + 1}.png")
+        said = card.inner_text()
+        assert all(x in said for x in ("Words", "Pictures", t["scores"]["reader"]["note"])) and all((x in said) == (t["scores"]["reader"]["score"] is not None and t["scores"]["reader"]["version"] == v) for x, v in ((", for an earlier version.", "earlier"), (", version not proven.", "unknown")))
         for d in card.locator("details").all():
             d.locator("summary").click()
         page.wait_for_function("s => [...document.querySelectorAll(`[data-trial='${s}'] img`)].every(e => e.complete && e.naturalWidth > 0)", arg=t["slug"])
+        for name, k in (("Words", "copy"), ("Pictures", "visual")):
+            box = card.locator(f'[data-tscore="{name}"]')
+            assert box.locator(".marks li").count() == len(t["scores"][k]["rows"]) and all(r["why"] in box.inner_text() for r in t["scores"][k]["rows"])
+        assert page.evaluate("document.documentElement.scrollWidth <= 390")
+        if os.getenv("SHOTS"):
+            card.locator('[data-tscore="Words"]').scroll_into_view_if_needed()
+            page.evaluate("s => document.querySelector(`[data-trial='${s}'] [data-tscore]`).scrollIntoView()", t["slug"])
+            page.screenshot(path=shots / f"scores-{i + 1}.png")
         assert (t.get("kind") or "Experiment") in card.inner_text() and card.locator(".refs img").count() == len(t["references"]) and f'{t["cost"]["tokens"]:,}'.replace(",", "") in card.inner_text().replace(",", "")
         assert card.locator("[data-pdel],[data-share],[data-save],[data-cuse],[data-rsend]").count() == 0      # nothing here publishes, shares, deletes or builds
         if t["slides"][0]["type"] == "video":
@@ -84,6 +94,21 @@ with sync_playwright() as pw:
     for width in (320, 768, 1280, 390):
         page.set_viewport_size({"width": width, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        cut = page.evaluate("""() => [...document.querySelectorAll('.trial .marks li, .trial .reader, .trial summary, .trial p')].filter(e => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth)).map(e => e.textContent.slice(0, 60))""")
+        assert not cut, (width, cut)                                  # every scorecard is open here: no line of any trial runs out of its box
+    if os.getenv("SHOTS"):
+        page.set_viewport_size({"width": 320, "height": 800})
+        page.locator('.trial [data-tscore="Words"]').first.screenshot(path=shots / "scores-320.png")
+        page.set_viewport_size({"width": 390, "height": 844})
+    # one broken scorecard says so and takes nothing else with it
+    whole = json.dumps(trials)
+    bad = json.loads(whole)
+    for t, x in zip(bad, [None, "good", {}, {"copy": None, "visual": {"rows": None}, "reader": None}, {**bad[4]["scores"], "reader": {"score": 5, "of": 5, "current": "false", "version": "this", "note": "x"}},
+                          {**bad[5]["scores"], "reader": {"score": "5", "of": 5, "current": True, "version": "this", "note": 7}}, {**bad[6]["scores"], "copy": {"rows": [None, {"what": "A"}, {"what": "B", "mark": "great", "slides": "2", "why": None}]}}]):
+        t["scores"] = x
+    shown = page.evaluate("b => { const keep = trials; trials = b; drawTrials(); const out = [...document.querySelectorAll('.trial')].map(e => e.textContent); trials = keep; drawTrials(); return out }", bad)
+    assert len(shown) == len(trials) and not errors, errors
+    assert "no whole scorecard" in shown[2] and "no whole scorecard" in shown[3] and "version not proven" in shown[4] and "5 of 5" not in shown[5] and "No reason given." in shown[6]
     first = page.locator(".trial").first
     first.locator('[data-trv="fine"]').click()
     first.locator("textarea").fill("Good idea, weak slide 4")
