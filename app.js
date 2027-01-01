@@ -2412,10 +2412,17 @@ const trialCost = c => { const over = (v, cap) => cap && v > cap ? ` (target ${t
     ${(c.attempts || []).length ? `<ul>${c.attempts.map(a => `<li>${esc(a.at)}: ${esc(a.ended)} · ${a.tokens.toLocaleString('en-IN')} tokens · $${a.usd.toFixed(3)}</li>`).join('')}</ul>` : ''}` };
 // Two scorecards, words and pictures apart (Archit 2027-01-01): never one number; each mark names the slides it was read from, "unknown" is said as such
 const MARK = { good: 'Good', partial: 'Partly', weak: 'Weak', hold: 'Hold', unknown: 'Not known' };
-const trialCard = (name, c) => { const n = k => c.rows.filter(r => r.mark === k).length;
+const trialCard = (name, c) => {                     // one broken card says so and takes nothing else with it
+  const rows = (c && Array.isArray(c.rows) ? c.rows : []).filter(r => r && typeof r === 'object' && r.what), n = k => rows.filter(r => r.mark === k).length;
+  if (!rows.length) return `<div class="reader" data-tscore="${name}"><b>${name}:</b> no whole scorecard.</div>`;
+  const on = r => Array.isArray(r.slides) ? r.slides.filter(Number.isInteger) : [];
   return `<details data-tscore="${name}"><summary>${name} <span class="tally">${['good', 'partial', 'weak', 'hold', 'unknown'].filter(n).map(k => `<i class="mk ${k}">${n(k)} ${MARK[k].toLowerCase()}</i>`).join('')}</span></summary>
-    <p class="hint">${esc(c.about)}. ${esc(c.by)}</p><ul class="marks">${c.rows.map(r => `<li><i class="mk ${esc(r.mark)}">${MARK[r.mark] || 'Not known'}</i><div><b>${esc(r.what)}</b>${r.slides.length ? ` <span class="sub">slide${r.slides.length > 1 ? 's' : ''} ${r.slides.join(', ')}</span>` : ''}<br>${esc(r.why)}</div></li>`).join('')}</ul></details>` };
-const trialScores = s => s ? `${trialCard('Words', s.copy)}${trialCard('Pictures', s.visual)}<div class="reader"><b>Fresh reader:</b> ${s.reader.score == null ? '' : `${s.reader.score} of ${s.reader.of}${s.reader.current ? '' : ', for an earlier version'}. `}${esc(s.reader.note)}</div>`
+    <p class="hint">${esc([c.about, c.by].filter(x => typeof x === 'string' && x).join('. '))}</p><ul class="marks">${rows.map(r => `<li><i class="mk ${MARK[r.mark] ? esc(r.mark) : 'unknown'}">${MARK[r.mark] || 'Not known'}</i><div><b>${esc(String(r.what))}</b>${on(r).length ? ` <span class="sub">slide${on(r).length > 1 ? 's' : ''} ${on(r).join(', ')}</span>` : ''}<br>${esc(typeof r.why === 'string' ? r.why : 'No reason given.')}</div></li>`).join('')}</ul></details>` };
+const trialReader = r => {                            // a score counts for these slides only when Finance_Repo proved it: version "this" and current true, the two together
+  if (!r || typeof r !== 'object') return '<div class="reader"><b>Fresh reader:</b> nothing recorded.</div>';
+  const ok = typeof r.score === 'number' && typeof r.of === 'number' && r.score >= 0 && r.score <= r.of, now = r.current === true && r.version === 'this';
+  return `<div class="reader"><b>Fresh reader:</b> ${ok ? `${r.score} of ${r.of}${now ? '' : r.version === 'earlier' ? ', for an earlier version' : ', version not proven'}. ` : ''}${esc(typeof r.note === 'string' ? r.note : '')}</div>` };
+const trialScores = s => s && typeof s === 'object' ? trialCard('Words', s.copy) + trialCard('Pictures', s.visual) + trialReader(s.reader)
   : '<div class="reader"><b>Scorecards:</b> not made yet.</div>';
 function drawTrials() {
   $('trialCount').textContent = trials.length || '';

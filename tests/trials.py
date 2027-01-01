@@ -69,7 +69,7 @@ with sync_playwright() as pw:
             page.evaluate("s => document.querySelector(`[data-trial='${s}']`).scrollIntoView()", t["slug"])
             page.screenshot(path=shots / f"trial-{i + 1}.png")
         said = card.inner_text()
-        assert all(x in said for x in ("Words", "Pictures", t["scores"]["reader"]["note"])) and ("for an earlier version" in said) == (t["scores"]["reader"]["score"] is not None and not t["scores"]["reader"]["current"])
+        assert all(x in said for x in ("Words", "Pictures", t["scores"]["reader"]["note"])) and all((x in said) == (t["scores"]["reader"]["score"] is not None and t["scores"]["reader"]["version"] == v) for x, v in ((", for an earlier version.", "earlier"), (", version not proven.", "unknown")))
         for d in card.locator("details").all():
             d.locator("summary").click()
         page.wait_for_function("s => [...document.querySelectorAll(`[data-trial='${s}'] img`)].every(e => e.complete && e.naturalWidth > 0)", arg=t["slug"])
@@ -94,6 +94,21 @@ with sync_playwright() as pw:
     for width in (320, 768, 1280, 390):
         page.set_viewport_size({"width": width, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        cut = page.evaluate("""() => [...document.querySelectorAll('.trial .marks li, .trial .reader, .trial summary, .trial p')].filter(e => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth)).map(e => e.textContent.slice(0, 60))""")
+        assert not cut, (width, cut)                                  # every scorecard is open here: no line of any trial runs out of its box
+    if os.getenv("SHOTS"):
+        page.set_viewport_size({"width": 320, "height": 800})
+        page.locator('.trial [data-tscore="Words"]').first.screenshot(path=shots / "scores-320.png")
+        page.set_viewport_size({"width": 390, "height": 844})
+    # one broken scorecard says so and takes nothing else with it
+    whole = json.dumps(trials)
+    bad = json.loads(whole)
+    for t, x in zip(bad, [None, "good", {}, {"copy": None, "visual": {"rows": None}, "reader": None}, {**bad[4]["scores"], "reader": {"score": 5, "of": 5, "current": "false", "version": "this", "note": "x"}},
+                          {**bad[5]["scores"], "reader": {"score": "5", "of": 5, "current": True, "version": "this", "note": 7}}, {**bad[6]["scores"], "copy": {"rows": [None, {"what": "A"}, {"what": "B", "mark": "great", "slides": "2", "why": None}]}}]):
+        t["scores"] = x
+    shown = page.evaluate("b => { const keep = trials; trials = b; drawTrials(); const out = [...document.querySelectorAll('.trial')].map(e => e.textContent); trials = keep; drawTrials(); return out }", bad)
+    assert len(shown) == len(trials) and not errors, errors
+    assert "no whole scorecard" in shown[2] and "no whole scorecard" in shown[3] and "version not proven" in shown[4] and "5 of 5" not in shown[5] and "No reason given." in shown[6]
     first = page.locator(".trial").first
     first.locator('[data-trv="fine"]').click()
     first.locator("textarea").fill("Good idea, weak slide 4")
