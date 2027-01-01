@@ -60,17 +60,27 @@ with sync_playwright() as pw:
         card.scroll_into_view_if_needed()
         assert t["title"] in card.inner_text() and ("Not certified" in card.inner_text()) == (not t["certified"])
         page.wait_for_function("s => [...document.querySelectorAll(`[data-trial='${s}'] .sl`)].every(e => e.style.backgroundImage)", arg=t["slug"])
-        assert card.locator(".sl").count() == len(t["slides"]) == 8
+        assert card.locator(".sl").count() == (n := len(t["slides"]))
         card.locator('[data-snav$=":1"]').click()
-        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent === '2 / 8'", arg=i)
+        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent.startsWith('2 / ')", arg=i)
         card.locator(f'[data-sgo="t{i}:0"]').click()
-        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent === '1 / 8'", arg=i)
+        page.wait_for_function("i => document.querySelector(`[data-cnt='t${i}']`).textContent.startsWith('1 / ')", arg=i)
         if os.getenv("SHOTS"):
             page.evaluate("s => document.querySelector(`[data-trial='${s}']`).scrollIntoView()", t["slug"])
             page.screenshot(path=shots / f"trial-{i + 1}.png")
+        said = card.inner_text()
+        assert all(x in said for x in ("Words", "Pictures", t["scores"]["reader"]["note"])) and ("for an earlier version" in said) == (t["scores"]["reader"]["score"] is not None and not t["scores"]["reader"]["current"])
         for d in card.locator("details").all():
             d.locator("summary").click()
         page.wait_for_function("s => [...document.querySelectorAll(`[data-trial='${s}'] img`)].every(e => e.complete && e.naturalWidth > 0)", arg=t["slug"])
+        for name, k in (("Words", "copy"), ("Pictures", "visual")):
+            box = card.locator(f'[data-tscore="{name}"]')
+            assert box.locator(".marks li").count() == len(t["scores"][k]["rows"]) and all(r["why"] in box.inner_text() for r in t["scores"][k]["rows"])
+        assert page.evaluate("document.documentElement.scrollWidth <= 390")
+        if os.getenv("SHOTS"):
+            card.locator('[data-tscore="Words"]').scroll_into_view_if_needed()
+            page.evaluate("s => document.querySelector(`[data-trial='${s}'] [data-tscore]`).scrollIntoView()", t["slug"])
+            page.screenshot(path=shots / f"scores-{i + 1}.png")
         assert (t.get("kind") or "Experiment") in card.inner_text() and card.locator(".refs img").count() == len(t["references"]) and f'{t["cost"]["tokens"]:,}'.replace(",", "") in card.inner_text().replace(",", "")
         assert card.locator("[data-pdel],[data-share],[data-save],[data-cuse],[data-rsend]").count() == 0      # nothing here publishes, shares, deletes or builds
         if t["slides"][0]["type"] == "video":

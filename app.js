@@ -2410,6 +2410,13 @@ const trialRate = (t, i) => `<div class="rate" role="group" aria-label="Rate thi
 const trialCost = c => { const over = (v, cap) => cap && v > cap ? ` (target ${typeof cap === 'number' && cap < 10 ? '$' + cap.toFixed(2) : cap.toLocaleString('en-IN')})` : '';
   return `<dl class="facts"><dt>Tokens</dt><dd>${c.tokens.toLocaleString('en-IN')}${over(c.tokens, c.target_tokens)}</dd><dt>Bought</dt><dd>$${c.usd.toFixed(3)}${over(c.usd, c.target_usd)}</dd><dt>Starts</dt><dd>${c.runs}</dd></dl>
     ${(c.attempts || []).length ? `<ul>${c.attempts.map(a => `<li>${esc(a.at)}: ${esc(a.ended)} · ${a.tokens.toLocaleString('en-IN')} tokens · $${a.usd.toFixed(3)}</li>`).join('')}</ul>` : ''}` };
+// Two scorecards, words and pictures apart (Archit 2027-01-01): never one number; each mark names the slides it was read from, "unknown" is said as such
+const MARK = { good: 'Good', partial: 'Partly', weak: 'Weak', hold: 'Hold', unknown: 'Not known' };
+const trialCard = (name, c) => { const n = k => c.rows.filter(r => r.mark === k).length;
+  return `<details data-tscore="${name}"><summary>${name} <span class="tally">${['good', 'partial', 'weak', 'hold', 'unknown'].filter(n).map(k => `<i class="mk ${k}">${n(k)} ${MARK[k].toLowerCase()}</i>`).join('')}</span></summary>
+    <p class="hint">${esc(c.about)}. ${esc(c.by)}</p><ul class="marks">${c.rows.map(r => `<li><i class="mk ${esc(r.mark)}">${MARK[r.mark] || 'Not known'}</i><div><b>${esc(r.what)}</b>${r.slides.length ? ` <span class="sub">slide${r.slides.length > 1 ? 's' : ''} ${r.slides.join(', ')}</span>` : ''}<br>${esc(r.why)}</div></li>`).join('')}</ul></details>` };
+const trialScores = s => s ? `${trialCard('Words', s.copy)}${trialCard('Pictures', s.visual)}<div class="reader"><b>Fresh reader:</b> ${s.reader.score == null ? '' : `${s.reader.score} of ${s.reader.of}${s.reader.current ? '' : ', for an earlier version'}. `}${esc(s.reader.note)}</div>`
+  : '<div class="reader"><b>Scorecards:</b> not made yet.</div>';
 function drawTrials() {
   $('trialCount').textContent = trials.length || '';
   $('trialGrid').innerHTML = trials.map((t, i) => { const id = 't' + i, n = t.slides.length;
@@ -2422,9 +2429,10 @@ function drawTrials() {
         <div class="meta"><span>${esc(t.when)} · ${esc(t.subject)}</span></div>
         <div class="id" style="margin-top:8px;word-break:normal">${esc(t.certification)}</div>
         <div class="id" style="margin-top:6px;word-break:normal"><b>Editorial view:</b> ${esc(t.editorial)}</div>
+        ${trialScores(t.scores)}
         ${trialRate(t, i)}<div class="msg" id="trMsg${i}"></div>
         <details data-tmore><summary>Instagram grid size</summary>${timg(t.grid, 'The slides at the size of an Instagram grid', 'gridpic')}</details>
-        <details data-tmore><summary>Both covers</summary><div class="two">${t.covers.map(c => `<figure>${timg(c.src, c.idea)}<figcaption><b>${c.chosen ? 'Used' : 'Not used'}</b> · ${esc(c.idea)}</figcaption></figure>`).join('')}</div>
+        <details data-tmore><summary>${t.covers.length ? 'Both covers' : 'Covers'}</summary>${t.covers.length ? '' : '<div class="hint">No cover was made for this one.</div>'}<div class="two">${t.covers.map(c => `<figure>${timg(c.src, c.idea)}<figcaption><b>${c.chosen ? 'Used' : 'Not used'}</b> · ${esc(c.idea)}</figcaption></figure>`).join('')}</div>
           ${t.film ? `<h4>${t.film.used ? 'Moving cover' : 'Clip that was refused'}</h4><div class="film" data-film="${esc(t.film.src)}"><button class="btn ghost small" type="button" data-tfilm>▶ Play</button></div><figcaption class="hint">${esc(t.film.note)}</figcaption>` : ''}</details>
         <details data-tmore><summary>Corrected pictures${t.corrections.length ? ` (${t.corrections.length})` : ''}</summary>${t.corrections.map(c => `<figure>${timg(c.src, `Slide ${c.slide}, first and corrected`, 'wide')}<figcaption><b>Slide ${c.slide}, first and corrected.</b> ${esc(c.why)}</figcaption></figure>`).join('') || '<div class="hint">No picture was corrected.</div>'}</details>
         <details data-tmore><summary>Saved artwork offered, and what it did</summary><p class="hint">${esc(t.influence)}</p><div class="refs">${t.references.map(r => `<figure>${timg(r.src, 'Saved artwork')}<figcaption><b>${esc(r.verdict)}</b>${r.what ? ` · ${esc(r.what)}` : ''}</figcaption></figure>`).join('')}</div></details>
